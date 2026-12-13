@@ -3,6 +3,8 @@
 // 就只能靠模型自己回忆，而那正是这个项目要修的病。
 //
 // 这一层只有写：读账归 audit.trace（design §6），一处写一处读，口径不会岔开。
+import fs from 'node:fs'
+import path from 'node:path'
 import { appendJsonl, ensure, validate } from '../store/index.mjs'
 import { contextOf, stateDataFile } from '../soul/index.mjs'
 
@@ -36,6 +38,7 @@ export function record(opts = {}) {
   // 第一次写盘才建目录（design §3：写入才初始化）；目录不在时 appendJsonl 会 ENOENT。
   ensure(dir.home)
   const file = stateDataFile(ctx, 'trace', at)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
   appendJsonl(file, line)
   return { ...line, file }
 }

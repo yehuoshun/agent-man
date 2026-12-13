@@ -1,6 +1,8 @@
 // 便条与日程都是 op 流水账（design §4）：只追加 add / take / done，当前状态靠折叠现算。
 // 两条流共用这一份，因为它们的分片规则、坏行口径、排序口径完全一样——
 // 抄第二份的唯一后果是将来改一处忘一处。
+import fs from 'node:fs'
+import path from 'node:path'
 import { appendJsonl, ensure, readJsonl } from '../store/index.mjs'
 import { contextOf, privateDataFile, privateDataShards } from '../soul/index.mjs'
 import { isOp } from './shape.mjs'
@@ -9,7 +11,9 @@ import { isOp } from './shape.mjs'
 // 分片按这条 op 自己的 at 落月：11 月 take 一条 10 月的便条，take 就写在 11 月的文件里。
 export function appendOp(homeDir, kind, rec) {
   ensure(contextOf(homeDir).home)
-  return appendJsonl(privateDataFile(homeDir, kind, rec.at), rec)
+  const file = privateDataFile(homeDir, kind, rec.at)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  return appendJsonl(file, rec)
 }
 
 // 跨月分片读成一条连续流水账：listShards 只按自然边界粗筛、按月份升序返回，

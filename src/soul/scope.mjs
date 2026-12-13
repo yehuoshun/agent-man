@@ -122,7 +122,7 @@ export function affectDataShards(input) {
   if (ctx.owner === 'default') {
     const present = new Set(names)
     for (const file of legacyAffectShards(ctx.home)) {
-      const name = path.basename(file).replace(/^affect-/, '')
+      const name = path.basename(file)
       if (!present.has(name)) result.push(file)
     }
   }

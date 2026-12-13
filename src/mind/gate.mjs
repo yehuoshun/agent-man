@@ -1,5 +1,7 @@
 // 开口门：此刻要不要说话。只判不说——不调模型、不生成台词；
 // 该说什么由宿主决定，这里只回一个判决与一句给人看的理由（design §7 的 gate 只有 judge）。
+import fs from 'node:fs'
+import path from 'node:path'
 import { AFFECT_BASE, CUE_MIN_GAP, CUE_MOOD_DIV, QUIET, clock, config, now } from '../core/index.mjs'
 import { snapshot } from '../affect/index.mjs'
 import { appendJsonl, ensure } from '../store/index.mjs'
@@ -129,7 +131,9 @@ export function record(homeDir, verdict) {
       why: kindsOf(mood),
     },
   }
-  appendJsonl(stateDataFile(homeDir, 'judge', at), line)
+  const file = stateDataFile(homeDir, 'judge', at)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  appendJsonl(file, line)
   return line
 }
 

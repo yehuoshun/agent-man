@@ -1,6 +1,8 @@
 // 欠账：还没巩固 / 还没反思的量，加上两条水位（上次巩固、上次开口）。
 // 这些数住在状态文件的那一格（design §4），程序写、人只读。四条写入口都是先读后写：
 // 读不懂就拒写——把别人的键（峰迹、冷却记录）整片覆盖掉，比丢一个数糟得多。
+import fs from 'node:fs'
+import path from 'node:path'
 import {
   CLUSTER_DAYS, CLUSTER_HITS, DEBT_STALE, DEBT_SUM_IMP, DEBT_UNREFLECTED,
   config, now,
@@ -138,7 +140,9 @@ async function save(homeDir, meta, patch) {
   if (meta.bad) {
     return { saved: false, why: '状态文件读不懂，这一笔没写（不覆盖别人的键）' }
   }
-  await writeAtomic(privateMetaFile(homeDir), `${JSON.stringify({ ...meta.doc, ...patch }, null, 2)}\n`)
+  const file = privateMetaFile(homeDir)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  await writeAtomic(file, `${JSON.stringify({ ...meta.doc, ...patch }, null, 2)}\n`)
   return { saved: true, why: '' }
 }
 

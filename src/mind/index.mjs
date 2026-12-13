@@ -1,6 +1,7 @@
 // mind 的门面：处境（situation）、欠账（debt）、开口门（gate），
 // 外加一页给宿主用的简报。简报只拼数据、不渲染——排版是 view 的事（design §7）。
 import { config, now } from '../core/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { state as debtState } from './debt.mjs'
 import { judge } from './gate.mjs'
 import { situation } from './situation.mjs'
@@ -13,15 +14,16 @@ export * as gate from './gate.mjs'
 // 配置只解析一次往下递（§15），坏行与坏配置的提醒都收在 warnings 里，等上层打 "! "。
 export function brief(homeDir, options = {}) {
   const input = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
-  const home = input.home
+  const ctx = contextOf(input)
+  const home = ctx.home
   if (typeof home !== 'string' || home === '') {
     throw new TypeError('简报要知道家在哪：brief(home, { now }) 或 brief({ home, now })')
   }
   const at = Number.isFinite(input.now) ? input.now : now()
   const warnings = []
   const cfg = input.cfg ?? config.load({ homeDir: home, now: at, warn: (m) => warnings.push(m) })
-  const debts = input.debts ?? debtState(home, { now: at, cfg })
-  const scene = situation(home, {
+  const debts = input.debts ?? debtState(ctx, { now: at, cfg })
+  const scene = situation(ctx, {
     now: at,
     budget: input.budget,
     cfg,
@@ -29,7 +31,7 @@ export function brief(homeDir, options = {}) {
     parts: input.parts,
     knobs: input.knobs,
   })
-  const verdict = judge(home, {
+  const verdict = judge(ctx, {
     now: at,
     cfg,
     debts,

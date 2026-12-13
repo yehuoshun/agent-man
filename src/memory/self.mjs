@@ -29,11 +29,18 @@ function writableSelf(home) {
     : readableSelf(ctx.home, ctx.owner).path
 }
 
+function selfHome(home) {
+  if (home === undefined || home === null || home === '') {
+    throw new TypeError('需要一个数据目录 home，不能往当前工作目录写自我块')
+  }
+  return contextOf(home).home
+}
+
 // 读：没有这个文件是正常状态（还没写过自我块），返回空文本而不是抛。
 // cost 用 core 的真算（全角 1.0 / 半角 0.28），不在这里另留一个字面量口径。
 // updatedAt 取文件 mtime：要不要显示"上次改是什么时候"是 view 的事，这里只如实交出。
 export function readSelf(home) {
-  const dir = requireHome({ home })
+  const dir = selfHome(home)
   const file = selfFile(home)
   const stat = fs.statSync(file, { throwIfNoEntry: false })
   const text = stat === undefined ? '' : fs.readFileSync(file, 'utf8')
@@ -53,12 +60,14 @@ export function readSelf(home) {
 // 返回里带 ok/status，是为了让 CLI 能一眼分辨"写进去了"与"抛了"；
 // 超预算一律抛出（退出码 2 由 CLI 决定，不由这一层决定）。
 export async function setSelf(home, text, opts = {}) {
-  const dir = requireHome({ home })
+  const dir = selfHome(home)
   const body = normalize(text, 'setSelf')
   const used = budgetOf(body, 'setSelf')
   ensure(dir)
+  const target = selfFile(home, { write: true })
+  fs.mkdirSync(path.dirname(target), { recursive: true })
   const before = readSelf(home)
-  await writeAtomic(selfFile(home, { write: true }), body)
+  await writeAtomic(target, body)
   // now 在这里用不上：这份文本没有自己的 at，时间只体现在文件的 mtime 上。
   return { status: 'set', cost: used, limit: SELF_MAX, was: before.cost }
 }
@@ -67,7 +76,7 @@ export async function setSelf(home, text, opts = {}) {
 // 同一天接着写就不再重复加标题——一天里写三段自我更新，标三个一样的日期没用。
 // 追加后超预算同样拒绝，并把"写下去会是多少"说清楚：让人知道要删的是哪里。
 export async function appendSelf(home, text, opts = {}) {
-  const dir = requireHome({ home })
+  const dir = selfHome(home)
   const input = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const body = normalize(text, 'appendSelf')
   if (body.trim() === '') {
@@ -87,7 +96,9 @@ export async function appendSelf(home, text, opts = {}) {
   const next = before.text.trim() === '' ? block : `${before.text.replace(/\n+$/, '')}\n\n${block}`
   const used = budgetOf(next, 'appendSelf')
   ensure(dir)
-  await writeAtomic(selfFile(home, { write: true }), next)
+  const target = selfFile(home, { write: true })
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  await writeAtomic(target, next)
   return {
     status: needsHeader ? 'appended' : 'appended-same-day',
     cost: used,
