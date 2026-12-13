@@ -9,8 +9,9 @@ import test from 'node:test'
 import { doctor, orphan, timeline, trace } from '../src/audit/index.mjs'
 import { DEFAULT_WINDOW_DAYS, RULE_LIMIT, SELF_MAX, cost } from '../src/core/index.mjs'
 import { notes, plans } from '../src/intent/index.mjs'
-import { add as addMemory, markSeen, revise } from '../src/memory/index.mjs'
+import { add as addMemory, eventAdd, markSeen, revise } from '../src/memory/index.mjs'
 import { appendJsonl, claim, ensure, eventsFile, stateFile } from '../src/store/index.mjs'
+import { privateDataFile, stateDataFile } from '../src/soul/index.mjs'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -90,8 +91,13 @@ test('trace 按 at 倒序只给最近 20 条，但总数照实说', async () => 
     assert.equal(got.items.length, 20)
     assert.equal(got.items[0].at, NOW)
     assert.equal(got.items[19].at, NOW - 19 * MINUTE)
-    // 一条账只交出六格：渲染归 view，audit 不夹带别的字段。
-    assert.deepEqual(Object.keys(got.items[0]).sort(), ['at', 'budget', 'dropped', 'header', 'kept', 'used'])
+    // 一条账必须交出"哪一次、装的什么"，外加"这是谁的账、从哪来"（§17.9-1）。
+    // 根旧布局读作 default 私有（§17.8），所以这里 owner 是 default、legacy 是 true。
+    assert.deepEqual(Object.keys(got.items[0]).sort(),
+      ['at', 'budget', 'dropped', 'header', 'kept', 'legacy', 'owner', 'scope', 'used'])
+    assert.equal(got.items[0].owner, 'default')
+    assert.equal(got.items[0].scope, 'private')
+    assert.equal(got.items[0].legacy, true)
     assert.deepEqual(got.items[0].dropped, [{ id: 'e-2', reason: 'budget' }])
   })
 })
@@ -132,8 +138,9 @@ test('trace 的形状由 schema 说了算：多写的字段照样读得出，缺
     const got = trace({ home, now: NOW })
     assert.deepEqual(got.items.map((one) => one.at), [NOW])
     assert.equal(got.skipped, 1)
-    // 判完形状只交六格：多写的字段不往上层流。
-    assert.deepEqual(Object.keys(got.items[0]).sort(), ['at', 'budget', 'dropped', 'header', 'kept', 'used'])
+    // 判完形状只交那几格 + 归属：多写的字段（这里的 affect）不往上层流。
+    assert.deepEqual(Object.keys(got.items[0]).sort(),
+      ['at', 'budget', 'dropped', 'header', 'kept', 'legacy', 'owner', 'scope', 'used'])
   })
 })
 
@@ -178,7 +185,10 @@ test('timeline 把五类记忆按 at 排成一条线，kind 用记录的单数�
 
     const got = timeline({ home, now: NOW })
     assert.deepEqual(got.items.map((one) => one.kind), ['plan', 'note', 'rule', 'memory', 'event'])
-    assert.deepEqual(Object.keys(got.items[0]).sort(), ['at', 'id', 'kind', 'text'])
+    assert.deepEqual(Object.keys(got.items[0]).sort(), ['at', 'id', 'kind', 'owner', 'scope', 'text'])
+    // 根旧布局的账读作 default 私有（§17.8）：时间线上每一行都得说清是谁的事（§17.9-1）。
+    assert.equal(got.items[0].owner, 'default')
+    assert.equal(got.items[0].scope, 'private')
     assert.match(got.items[0].id, /^p-/)
     assert.match(got.items[1].id, /^n-/)
     assert.equal(got.items[2].id, 'r-1')
@@ -607,5 +617,54 @@ test('doctor 的十项自检一项不少，每项都带正文', async () => {
     }
     // ok 是十项的与，不是另算一次——两处各算一遍迟早分叉。
     assert.equal(got.ok, got.checks.every((one) => one.ok))
+  })
+})
+
+// ── 跨灵魂（design §17.1.4）：boss 是文件级审计者，命名灵魂的账同样读得到，且每行标明归属 ──
+
+test('审计跨灵魂：命名灵魂的摘要账 boss 也读得到，不再回一句「还没有摘要账本」', async () => {
+  await inHome(async (home) => {
+    // 账落在灵魂自己的 private/ 下（§17.2）：只有跟着 owner 走才算真写进去。
+    const file = stateDataFile({ home, owner: 'alice' }, 'trace', NOW)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    appendJsonl(file, traceRow(NOW))
+    const got = trace({ home, now: NOW })
+    assert.equal(got.total, 1)
+    assert.equal(got.items[0].owner, 'alice')
+    assert.equal(got.items[0].scope, 'private')
+    // 新分片不是旧根路径：legacy 一律 false，读者不用靠"有没有这个键"猜布局。
+    assert.equal(got.items[0].legacy, false)
+  })
+})
+
+test('审计跨灵魂：时间线上两个灵魂的事靠 owner 分得开，不会被读成一个人的', async () => {
+  await inHome(async (home) => {
+    await eventAdd({ text: '甲关窗', at: NOW - HOUR, imp: 1, src: { origin: 'user' } },
+      { home, owner: '甲', now: NOW })
+    await eventAdd({ text: '乙开窗', at: NOW, imp: 1, src: { origin: 'user' } },
+      { home, owner: '乙', now: NOW })
+    const got = timeline({ home, now: NOW })
+    assert.equal(got.total, 2)
+    assert.deepEqual(got.items.map((one) => `${one.owner}:${one.text}`), ['乙:乙开窗', '甲:甲关窗'])
+    assert.deepEqual(got.items.map((one) => one.scope), ['private', 'private'])
+  })
+})
+
+test('审计跨灵魂：命名灵魂缺证据的结论也得报出来，并说清是谁的', async () => {
+  await inHome(async (home) => {
+    const space = { home, owner: 'alice', now: NOW }
+    const event = await eventAdd({ text: '她说冷', at: NOW, imp: 1, src: { origin: 'user' } }, space)
+    // 先写一条合法的（add 的证据闸要求至少解析到一条真事件），再把证据换成一条不存在的：
+    // 孤儿是"事件那边丢了、结论还指着它"，只能这么造（既有用例同一路数）。
+    const made = await addMemory(
+      { key: '她怕冷', fact: '她关窗是因为冷', at: NOW, evidence: { ids: [event.id] } },
+      space,
+    )
+    appendJsonl(privateDataFile(space, 'memory', NOW), { ...made.record, evidence: { ids: ['e-ghost'] } })
+    const got = orphan({ home })
+    assert.equal(got.items.length, 1)
+    assert.equal(got.items[0].owner, 'alice')
+    assert.equal(got.items[0].scope, 'private')
+    assert.deepEqual(got.items[0].missing, ['e-ghost'])
   })
 })

@@ -2,7 +2,7 @@
 // 只读：账本由 digest 写（design §5 末尾"读命令一律不写盘"），这一层没有 appendJsonl 的入口。
 import { AUDIT_LIMIT } from '../core/index.mjs'
 import { readJsonl, validate } from '../store/index.mjs'
-import { contextOf, stateDataShards } from '../soul/index.mjs'
+import { auditShards, contextOf } from '../soul/index.mjs'
 
 // --limit 的缺省收在 core（§10 的 AUDIT_LIMIT）：trace 与 timeline 用同一个数，
 // 不然两个读命令会慢慢长出两套口径。
@@ -16,8 +16,10 @@ export function trace({ home, now, limit } = {}) {
   let skipped = 0
 
   // 分片按月（design §3）：跨月必须一起读，否则上次月的账会"凭空消失"。
-  for (const file of stateDataShards(dir, 'trace')) {
-    const { items, bad } = readJsonl(file)
+  // 全仓口径（§17.1.4）：根旧布局与每个灵魂的私有分片一起读。命名灵魂的摘要账写在
+  // soul/<owner>/private/ 下，只读根目录会让 boss 对着真实存在的账本说"还没有摘要账本"。
+  for (const shard of auditShards(dir, 'trace')) {
+    const { items, bad } = readJsonl(shard.file)
     skipped += bad
     for (const rec of items) {
       const one = shapeOf(rec)
@@ -25,11 +27,15 @@ export function trace({ home, now, limit } = {}) {
         skipped += 1
         continue
       }
-      rows.push(one)
+      // 每条都要看得出这笔账属于谁、从哪来（§17.1.4、§17.9-1）。根旧布局读完算 default 的
+      // 私有账（§17.8），legacy 说清这一行是从旧根路径读来的；新分片一律 false，不省略这一格：
+      // 少一格读者就得靠"有没有这个键"猜年份，两套形状只会让上面多一个分支。
+      rows.push({ ...one, owner: shard.owner, scope: shard.scope, legacy: shard.legacy })
     }
   }
 
   // 只认 a.at - b.at 的数字差（AGENTS 五）：字符串比较在跨年时会把 2026-12 排到 2027-01 后面。
+  // 同一毫秒保留"分片顺序 + 文件里的先后"：分片已按路径码位排过，同一份数据读两次给同一顺序。
   rows.sort((a, b) => b.at - a.at)
   return { items: rows.slice(0, cap), total: rows.length, limit: cap, skipped }
 }

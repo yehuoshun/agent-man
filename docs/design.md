@@ -850,6 +850,9 @@ $AGENT_MAN_HOME/
       memory.jsonl rules.jsonl
       events/<日>.jsonl
       notes-<月>.jsonl plans-<月>.jsonl
+      state.json                    # 私有账的元状态（冷却、峰值等），读坏不猜、报出来
+      judge-<月>.jsonl              # 开口判决账，按月分片
+      trace-<月>.jsonl              # 摘要裁剪账（digest 写），按月分片
     relationships/                  # 关系事实与刺激账，按对方灵魂或 boss 分片
       <peer>.jsonl                  # scope=relationships；不是全局 trust/respect
     affect/                         # 此灵魂的基线、刺激与快照；scope=affect
@@ -874,6 +877,12 @@ $AGENT_MAN_HOME/
 
 `shared/` 与 `inbox/` 是读取/投递投影，原始记录只追加；若生成投影失败，按原信账重放，
 不得拿部分投影当作「已送达」。所有读取结果都带 `{owner, scope}`；缺少二者之一不得进入注入。
+
+审计（`audit trace` / `audit timeline` / `audit orphan`）是 boss 的文件级对账，不是任何一个
+灵魂的视角：范围由 `soul/` 下真实摆了什么决定，与 `state/soul.current` 无关——当前灵魂是读写
+绑定的缺省，不是读取授权。口径三条：① 根旧布局的账按 §17.8 读成 `default:private`，并带
+`legacy:true`；② 每个命名灵魂的账分别读，标 `owner` 与 `scope`；③ 同 owner 的新分片存在时
+不再列根里同月的那份（§17.8 的遮蔽规则），避免同一笔账在审计里报两遍。
 
 ### 17.3 显式 shared：四元组与可见性
 

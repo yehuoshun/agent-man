@@ -187,6 +187,54 @@ export function auditFile(home, owner, scope, ...parts) {
   return { owner, scope, path: scopePath(home, owner, scope, ...parts) }
 }
 
+// 全仓审计要看哪些主体：`soul/` 下每个目录就是一个灵魂，与 `state/soul.current` 无关。
+// boss 是文件级审计者（§17.1.4），审计的范围由文件系统摆了什么决定，不由"当前选了谁"决定
+// ——当前灵魂是读写绑定的缺省，不是读取授权（§17.2 末段）。
+export function auditOwners(input) {
+  const { home } = contextOf(input)
+  let entries = []
+  try {
+    entries = fs.readdirSync(path.join(home, 'soul'), { withFileTypes: true })
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return []
+    throw e
+  }
+  // 码位序（用 < / > 比）：localeCompare 受 ICU 版本与语言环境影响，同一份目录换个机器、
+  // 换个 locale 就可能排出两种次序，审计的先后不该由环境决定。
+  return entries.filter((one) => one.isDirectory()).map((one) => one.name)
+    .sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+}
+
+// 摘要账 / 开口账的分片清单：根旧布局 + 每个灵魂的私有分片，每片只列一次。
+// 为什么必须遍历灵魂：命名灵魂的账落在 `soul/<owner>/private/`，只读根目录会让 boss 的审计
+// 对着真实存在的文件谎报"还没有摘要账本"——审计看不见的账等于没有账（§17.1.4、§17.9-1）。
+// 这里只取 home：传进来的 ctx.owner 一律忽略，审计不因"当前绑定了谁"而改变口径。
+export function auditShards(input, kind) {
+  if (kind !== 'judge' && kind !== 'trace') throw new TypeError(`未知状态账类型：${String(kind)}`)
+  const { home } = contextOf(input)
+  const shards = []
+  const root = path.join(home, 'state')
+  // 根旧布局算 default 的私有账（§17.8 那张表：旧的 memory/rules/events/state-notes/plans
+  // 一律读成 default:private，读出来带 legacy:true）。这里的根分片同理：owner 记 'default'，
+  // legacy 标"这份账来自旧根路径"——审计要能说清每一行的出身，才谈得上文件级对账。
+  for (const name of stateNames(root, kind)) {
+    // 同 owner 新文件存在就不读旧文件（§17.8）：`soul/default/private` 已经有这个月，根那份
+    // 就是它的前身，再列一遍等于同一笔账读两遍。
+    if (fs.existsSync(path.join(scopePath(home, 'default', 'private'), name))) continue
+    shards.push({ file: path.join(root, name), owner: 'default', scope: 'private', legacy: true })
+  }
+  for (const owner of auditOwners(home)) {
+    const own = scopePath(home, owner, 'private')
+    for (const name of stateNames(own, kind)) {
+      shards.push({ file: path.join(own, name), owner, scope: 'private', legacy: false })
+    }
+  }
+  // 为什么不用 stateDataShards：它只交路径，不交"这片算不算 legacy"，审计就没法在每条上说清
+  // 这份账是旧根路径还是新分片；而且它对 owner='default' 会补根里同名的分片（§17.8 的回落），
+  // 与上面那段同 owner 遮蔽重复一遍。这里按磁盘上的真实摆放逐片取，遮蔽只做一处。
+  return shards.sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : 0)
+}
+
 function legacyPrivateFile(home, kind, at, { dayStart = 0 } = {}) {
   if (kind === 'memory' || kind === 'rules') return path.join(home, FILES[kind])
   if (kind === 'events') return path.join(home, 'events', `${dayKey(at, { dayStart })}.jsonl`)

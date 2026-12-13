@@ -8,8 +8,9 @@ export { current, dir, list, soulName, use } from './store.mjs'
 export { check, importCard, knobsOf, read, stripMarks } from './card.mjs'
 export { build } from './inject.mjs'
 export {
-  appendPrivate, auditFile, contextOf, privateDataFile, privateDataShards, privateFile,
-  readPrivate, readableAffectData, readablePrivate, readablePrivateData, readableSelf, scopePath,
+  appendPrivate, auditFile, auditOwners, auditShards, contextOf, privateDataFile,
+  privateDataShards, privateFile, readPrivate, readableAffectData, readablePrivate,
+  readablePrivateData, readableSelf, scopePath,
   affectDataFile, affectDataShards, affectMetaFile, privateMetaFile, stateDataFile, stateDataShards,
 } from './scope.mjs'
 export { listShared, revoke, share } from './share.mjs'

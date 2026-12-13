@@ -1214,6 +1214,13 @@ async function contextSense(ctx) {
 
 // ── 审计 ───────────────────────────────────────────────────────────────────
 
+// 审计行里"这是谁的记录"：owner 拼在 id 前（`alice/e-…`），不另起一列。view 的行固定是
+// `id  时间  正文` 三列，多一列就得改渲染；§17.1.4 只要求看得出 owner，不要求新格式。
+// 审计交上来的每一行都带 owner（根旧布局读成 default:private，§17.8），所以这里不判空。
+function refOf(one) {
+  return `${one.owner}/${one.id}`
+}
+
 // trace 记的是"每次摘要怎么裁的"：预算、装下几条、丢了谁、为什么（design §5）。
 function auditTrace(ctx) {
   const { words, flags } = split(ctx.rest, { names: ['limit'], bools: ['json'] })
@@ -1224,7 +1231,10 @@ function auditTrace(ctx) {
     for (const one of got.items) {
       const reasons = one.dropped.map((two) => two.reason).filter(Boolean)
       const tail = reasons.length > 0 ? `（${[...new Set(reasons)].join('、')}）` : ''
-      ctx.out(`${dayKey(one.at)} ${rel(one.at, ctx.now)}  用了 ${tenth(one.used)}/${one.budget}` +
+      // 摘要账是按灵魂分开落的（soul/<owner>/private/）：哪一笔属于谁必须写在行首，
+      // 否则全仓一起列的时候两条账会混成一条线索。根旧布局读作 default，照样带标签。
+      const tag = `[${one.owner}] `
+      ctx.out(`${tag}${dayKey(one.at)} ${rel(one.at, ctx.now)}  用了 ${tenth(one.used)}/${one.budget}` +
         ` · 装下 ${one.kept.length} 条 · 丢 ${one.dropped.length} 条${tail}\n`)
       ctx.out(`  ${one.header}\n`)
     }
@@ -1257,7 +1267,8 @@ function auditTimeline(ctx) {
     ctx.out(`（${got.all ? '' : `最近 ${DEFAULT_WINDOW_DAYS} 天`}什么都没发生；--all 看全部）\n`)
   } else {
     for (const one of got.items) {
-      ctx.out(`${record({ id: one.id, when: rel(one.at, ctx.now), text: one.text }, one.kind)}\n`)
+      // 时间线现在横跨根旧布局与每个灵魂，id 位带上 owner 才看不出"两条记录是一个人的两遍"。
+      ctx.out(`${record({ id: refOf(one), when: rel(one.at, ctx.now), text: one.text }, one.kind)}\n`)
     }
   }
   if (got.limit !== null && got.items.length < got.total) {
@@ -1276,13 +1287,13 @@ function auditOrphan(ctx) {
   else if (got.items.length === 0) ctx.out('ok 没有孤立结论：每条结论的证据都还在\n')
   else {
     ctx.out(`${rowsOf(ctx, got.items, 'memory', (one, c) => ({
-      id: one.id,
+      id: refOf(one),
       when: rel(one.at, c.now),
       text: one.fact,
       key: one.key,
     }))}\n`)
     for (const one of got.items) {
-      if (one.missing.length > 0) ctx.out(`  ${one.id} 缺证据：${one.missing.join('、')}\n`)
+      if (one.missing.length > 0) ctx.out(`  ${refOf(one)} 缺证据：${one.missing.join('、')}\n`)
     }
   }
   noisy(ctx, got.skipped)
