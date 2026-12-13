@@ -487,7 +487,7 @@ function orderSection(sec, body) {
 }
 
 function applyEnv(cfg, env, warn) {
-  const known = new Set([DATA_HOME_ENV, PART_CALL_ENV, ...PART_HINT_ENVS])
+  const known = new Set([DATA_HOME_ENV, PART_CALL_ENV, ...PART_HINT_ENVS, SOUL_ENV, ACTOR_ENV])
   for (const key of KEYS) {
     const name = envKey(key)
     known.add(name)
