@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { SELF_MAX, cost, dayKey } from '../core/index.mjs'
 import { ensure, writeAtomic } from '../store/index.mjs'
-import { contextOf, privateFile, readableSelf } from '../soul/index.mjs'
+import { contextOf, readableSelf, scopePath } from '../soul/index.mjs'
 
 import { nowOf, requireHome } from './shape.mjs'
 
@@ -25,7 +25,7 @@ function writableSelf(home) {
   const ctx = contextOf(home)
   if (ctx.owner === null) return path.join(ctx.home, 'self.md')
   return readableSelf(ctx.home, ctx.owner).legacy
-    ? path.join(ctx.home, 'soul', ctx.owner, 'self.md')
+    ? scopePath(ctx.home, ctx.owner, 'self', 'self.md')
     : readableSelf(ctx.home, ctx.owner).path
 }
 
@@ -34,7 +34,7 @@ function writableSelf(home) {
 // updatedAt 取文件 mtime：要不要显示"上次改是什么时候"是 view 的事，这里只如实交出。
 export function readSelf(home) {
   const dir = requireHome({ home })
-  const file = selfFile(dir)
+  const file = selfFile(home)
   const stat = fs.statSync(file, { throwIfNoEntry: false })
   const text = stat === undefined ? '' : fs.readFileSync(file, 'utf8')
   const used = cost(text)
@@ -57,8 +57,8 @@ export async function setSelf(home, text, opts = {}) {
   const body = normalize(text, 'setSelf')
   const used = budgetOf(body, 'setSelf')
   ensure(dir)
-  const before = readSelf(dir)
-  await writeAtomic(selfFile(dir), body)
+  const before = readSelf(home)
+  await writeAtomic(selfFile(home, { write: true }), body)
   // now 在这里用不上：这份文本没有自己的 at，时间只体现在文件的 mtime 上。
   return { status: 'set', cost: used, limit: SELF_MAX, was: before.cost }
 }
@@ -76,7 +76,7 @@ export async function appendSelf(home, text, opts = {}) {
   // 日界跟着配置走（design §15 的 clock.dayStart）：自己算一份 00:00 就成了第二个解释器，
   // 凌晨写下的那一段会归到前一天，跟事件分片名对不上。
   const header = `## ${dayKey(nowOf({ now: input.now }), { dayStart: input.dayStart ?? 0 })}`
-  const before = readSelf(dir)
+  const before = readSelf(home)
   // 末尾那个换行会 split 出一个空串，所以只看非空行；判断"今天这段是不是已经开着"要看
   // 最后一个 `## ` 标题，而不是最后一行——最后一行通常是正文，正文永远不等于标题。
   const lines = before.text.split('\n').filter((line) => line.trim() !== '')
@@ -87,7 +87,7 @@ export async function appendSelf(home, text, opts = {}) {
   const next = before.text.trim() === '' ? block : `${before.text.replace(/\n+$/, '')}\n\n${block}`
   const used = budgetOf(next, 'appendSelf')
   ensure(dir)
-  await writeAtomic(selfFile(dir), next)
+  await writeAtomic(selfFile(home, { write: true }), next)
   return {
     status: needsHeader ? 'appended' : 'appended-same-day',
     cost: used,

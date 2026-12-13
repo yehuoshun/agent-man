@@ -14,7 +14,8 @@ const FILES = Object.freeze({
 })
 
 // 领域门面统一接收 root home 或 { home, owner }。裸字符串是旧调用，保留旧根路径；
-// 显式上下文缺省 owner=default，所有新写只进 scope，绝不靠伪造 home 换目录。
+// 显式 { home, owner } 才进入新布局；旧 { home } 与字符串一样保留根路径。
+// 缺省 owner 只有显式传 owner: undefined 时才解析为 default。
 export function contextOf(input) {
   if (typeof input === 'string') {
     if (input.trim() === '') throw new TypeError('数据目录 home 不能为空')
@@ -25,7 +26,11 @@ export function contextOf(input) {
   }
   const home = typeof input.home === 'string' ? input.home.trim() : ''
   if (home === '') throw new TypeError('运行上下文需要非空 home')
-  const owner = path.basename(dir(home, input.owner ?? 'default'))
+  const owner = input.owner === null
+    ? null
+    : Object.prototype.hasOwnProperty.call(input, 'owner')
+      ? path.basename(dir(home, input.owner ?? 'default'))
+      : null
   return { ...input, home, owner }
 }
 
