@@ -865,6 +865,7 @@ $AGENT_MAN_HOME/
     runtime/                        # 运行控制与连续对话绑定；scope=runtime
       control.json
       conversations.json
+      intents-<月>.jsonl            # 待裁决意图的追加账（§17.10），按月分片
   state/
     soul.current                    # 当前选择，不代表读取授权
     mail-<月>.jsonl                 # 全量寄送信账（含路由与投递结果）
