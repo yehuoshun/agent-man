@@ -4,7 +4,7 @@ import path from 'node:path'
 import { dayKey, now } from '../core/index.mjs'
 
 // 前缀与记录类型一一对应（design §4）：e 情景、m 结论、r 规矩、n 便条、p 日程。
-const PREFIXES = new Set(['e', 'm', 'r', 'n', 'p'])
+const PREFIXES = new Set(['e', 'm', 'r', 'n', 'p', 's', 'l', 'c', 'i'])
 // 并发抢号时每次撞车只前进一格，所以次数要给够：20 个一起抢，最后一个最坏撞 19 次。
 const CLAIM_TRIES = 64
 

@@ -4,6 +4,10 @@
 // 1. 切换只写 `state/soul.current` 一个文件——memory.jsonl / events/ / self.md / affect 一个字节不动；
 // 2. `card.json` 只存档不注入：creator_notes / tags / creator / character_version 是给人看的；
 // 3. 上限是注入槽位，不是文件上限：超槽位只警告，注入装不下才记 dropped（不截半句）。
-export { current, dir, list, use } from './store.mjs'
+export { current, dir, list, soulName, use } from './store.mjs'
 export { check, importCard, knobsOf, read, stripMarks } from './card.mjs'
 export { build } from './inject.mjs'
+export {
+  appendPrivate, auditFile, privateFile, readPrivate, readablePrivate, readableSelf, scopePath,
+} from './scope.mjs'
+export { listShared, revoke, share } from './share.mjs'

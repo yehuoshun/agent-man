@@ -88,6 +88,10 @@ function homeOf(home) {
 
 // 名字同时是目录名，所以四条都得挡：空、带斜杠、`.`/`..`、太长。
 // 一律 TypeError：给错了类型是调用方的 bug，不是数据的问题（数据的问题归 check）。
+export function soulName(name) {
+  return nameOf(name)
+}
+
 function nameOf(name) {
   if (typeof name !== 'string') throw new TypeError(`灵魂名字必须是字符串：拿到的是 ${show(name)}`)
   const text = name.trim()

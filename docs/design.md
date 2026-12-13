@@ -382,8 +382,8 @@ SOUL_SOUL_MAX 200  SOUL_DIALOGUE_MAX 200  SOUL_USER_MAX 400
 ## 13. 灵魂（身份卡）
 
 **灵魂是一张身份卡，不是一段提示词。**它回答"我是谁、怎么说话"，不回答"我知道什么"。
-事实在 `memory.jsonl` / `events/`：**记忆共用，人设不共用**——换卡不动一条记忆、不动 `affect` 日志（hash 比对用例锁着），
-但语气、边界、说话方式整体换掉：同一件事，爱调侃的卡和正经的卡说法不同。
+多灵魂运行时里，灵魂进一步成为有独立私有记忆、关系、情绪与控制状态的**独立主体**，完整口径见 §17；
+§13 的身份卡与切换规则只描述卡本身，**不再代表"记忆共用"或"情绪全局一份"**。
 
 一张卡 = 六栏 + 三个旋钮：
 
@@ -663,7 +663,7 @@ agent-man 不猜情绪。只有显式调用 `agent-man affect stim <kind> [--why
 ### 14.11 三条不变量
 
 1. **情绪不改事实**：不高兴也要说测试没通过。数值不参与任何真假判断，不影响 `audit`、不影响记忆写入、不影响 `cue` 的是非（只影响措辞与主动程度）。
-2. **情绪全局一份**：`state/affect-*.jsonl` 不按灵魂分。换卡换的是声音，不是心情；切换时保留当前状态，不重置。
+2. **情绪按灵魂隔离**：多灵魂运行时按 §17 存入各灵魂的 `affect/`；切换灵魂绝不搬运、合并或重置另一灵魂的状态。
 3. **情绪必须可解释**：每条刺激带 `kind` + `why` + `at`；显示时给数字、标签、最近三条原因；没有 `why` 的刺激拒绝写入。
 
 ### 14.12 影响面清单（影响什么、不影响什么）
@@ -809,3 +809,233 @@ agent-man config reset [<a.b>]        删掉覆盖，回落到默认
 | `self set --id`（按块替换） | 明确退 2：自我块是整份覆盖（`setSelf`），没有按块替换（design §4：不分块） | 有人真的只想改一段时——那时得先想清楚"段"怎么切，不是先加一个 `--id` |
 | 规矩不参与复述记账 | 已修：`context digest` 把某条规矩选进「规矩」段时调 `memory.markRulesSeen()`，只追加一条同 `at`、`seen + 1` 的完整副本（同一 id 多行怎么折是记忆层的语义）；`audit/timeline` 看到的因此是折后的 `seen` | 有人手改 `rules.jsonl` 时 |
 
+## 17. 多灵魂运行时：主体、隔离、分享与裁决
+
+这一节是多灵魂存储与运行时的**唯一契约**；与 §2、§3、§9、§13、§14 中「根目录只有一份记忆」
+「记忆共用」「情绪全局一份」「切换只是换卡」的旧口径冲突时，以本节为准。未涉及的灵魂卡格式、
+记忆折叠、预算与审计规则照旧。
+
+### 17.1 灵魂是独立主体，不是切换皮肤的入口
+
+每个灵魂（soul）都拥有自己的身份、私有记忆、关系、情绪、来信收件箱与控制状态。`default`
+是系统内置灵魂，不是「所有灵魂的公共账户」；命名灵魂从**空的私有空间**开始。`soul use`
+只选择下一次要对话的主体，不是把别的灵魂的历史、关系或情绪换到当前主体上。
+
+隔离的不变量：
+
+1. 一次普通读写恰好绑定一个 `owner`，默认就是当前灵魂；跨灵魂的隐式读取、写入、检索、
+   注入、情绪结算与关系更新一律禁止。
+2. 一个灵魂的 `self.md`、`private/`、`relationships/`、`affect/` 不会被另一个灵魂直接读取；
+   不因共同 `key`、相同文本、同一来源事件或同一会话而合并。
+3. `shared/` 不是默认全集：只有接收者明确出现在某条分享记录的 `to` 里才可读；读取时同时
+   保留自己的私有记录与分享记录的来源，不把分享记录改写成本体记忆。
+4. **boss 是文件级审计者，不是隐式共享频道**：boss 可以读取任意灵魂的任何文件与运行状态，
+   但 boss 的读取权限不会让某个灵魂自动获得另一灵魂的上下文。展示给 boss 的审计输出必须带
+   `owner` 与 `scope`，避免人读时把两个主体的话混在一起。
+
+### 17.2 scope 与磁盘路径
+
+以下 `soul/<name>/` 是存储路径，不是身份卡目录里额外的第二份人设真源；身份卡文件位置不变。
+`scope` 的逻辑名固定为 `self`、`private`、`relationships`、`affect`、`shared`、`inbox`、`runtime`。
+前四者天然隔离，后三者只服务于显式分享、来信与运行裁决。
+
+```
+$AGENT_MAN_HOME/
+  schema.json                         # 新版本声明；只读旧 schema 也按下节兼容
+  self.md memory.jsonl rules.jsonl events/ state/   # 旧版根目录数据，见 §17.8
+  soul/<name>/
+    card.json name.md identity.md soul.md dialogue.md lore.jsonl  # 原身份卡
+    self.md                         # 此灵魂自己的自我叙事；scope=self
+    private/                        # 仅此灵魂可读写的全部记忆；scope=private
+      memory.jsonl rules.jsonl
+      events/<日>.jsonl
+      notes-<月>.jsonl plans-<月>.jsonl
+    relationships/                  # 关系事实与刺激账，按对方灵魂或 boss 分片
+      <peer>.jsonl                  # scope=relationships；不是全局 trust/respect
+    affect/                         # 此灵魂的基线、刺激与快照；scope=affect
+      baseline.json
+      affect-<月>.jsonl
+    shared/                         # 显式分享给自己的只读投影；scope=shared
+      <月>.jsonl
+    inbox/                          # 给此灵魂的信；scope=inbox
+      <月>.jsonl
+    runtime/                        # 运行控制与连续对话绑定；scope=runtime
+      control.json
+      conversations.json
+  state/
+    soul.current                    # 当前选择，不代表读取授权
+    mail-<月>.jsonl                 # 全量寄送信账（含路由与投递结果）
+    ids/                            # 发号仍集中，避免跨主体 id 冲突
+```
+
+关系记录至少包含 `{owner, peer, kind, fact, at, src}`；`owner` 必须等于路径所属灵魂。
+情绪刺激至少包含 `{owner, kind, why, at, ...}`，结算只能使用同 `owner` 的刺激与关系账。
+私有记忆保留 §4 的原记录形状，但读接口必须带 `owner`，不能只凭 `home` 猜主体。
+
+`shared/` 与 `inbox/` 是读取/投递投影，原始记录只追加；若生成投影失败，按原信账重放，
+不得拿部分投影当作「已送达」。所有读取结果都带 `{owner, scope}`；缺少二者之一不得进入注入。
+
+### 17.3 显式 shared：四元组与可见性
+
+分享是独立动作，不是写入时的默认副作用。每条分享记录（以及其接收者投影）必须完整带：
+
+```json
+{
+  "id": "s-20261213-01",
+  "at": 1781424000000,
+  "from": "default",
+  "by": "default",
+  "to": ["alice"],
+  "type": "event",
+  "ref": {"owner": "default", "scope": "private", "id": "e-20261213-01"},
+  "text": "boss 让我们明天一起复盘",
+  "evidence": ["e-20261213-01"]
+}
+```
+
+- `from`：**来源主体**，即原事实属于谁；`by`：**分享者**，即谁执行了分享。两者不得合并。
+- `to`：非空、去重后的**接收者列表**；只写接收者名字，不用 `*`、`all` 表达广播。
+- `type`：封闭枚举 `event | memory | rule | note | plan | self | relationship | affect`；
+  不同类型不猜测互相转换。分享 `self` / `relationship` / `affect` 仍是显式快照，不是持续同步。
+- `ref`：可定位原始记录的主体、scope 与 id；正文/快照与证据按原类型规则保留。
+
+可见规则是 `recipient ∈ record.to`。发给多人是逐个接收者授权的**显式多投**，不是广播，
+未列出的既有角色与新角色都不可见。分享记录只追加；撤回另追加 `{op:'revoke', id, by, to, at}`，
+不改旧行。撤回只能缩小原 `to` 集合，不能借撤回新增接收者。分享后原主修改私有原条不会静默
+改变已分享快照；要更新必须再分享一条带 `supersedes` 的新版本。
+
+创建分享的入口是 `agent-man share add <type> <id> --from <主体> --to <名字,…>`；分享者必须
+实际持有该记录。boss 可以代替任意主体分享，但记录中的 `by` 必须写 `boss`，不得伪造主体。
+`share ls --for <名字>` 只列该接收者可见的分享；普通灵魂不能借 `ls` 枚举别人的收件列表。
+
+### 17.4 来信：地址明确，不冒充连续对话
+
+来信只能是显式动作 `agent-man mail send --from <灵魂> --to <灵魂> --text <正文>`
+（boss 来信 `from=boss`）。原始信记录至少为：
+
+```json
+{"id":"l-20261213-01","at":1781424000000,"from":"default","to":"alice",
+ "text":"…","replyTo":null,"conversationId":"c-20261213-01"}
+```
+
+`to` 恰好一个灵魂；群发必须逐封发送、逐封记账。禁止无收件人的信被解释为广播，也禁止按
+文本里出现的名字猜收件人。`replyTo` 指向原信 id，`conversationId` 是运行时生成的连续对话 id；
+无 `replyTo` 的新信必须新开 id，不能继承当前活跃对话。
+
+送达只代表进入收件者的 `inbox`，**不代表已注入、已读、已回复或已同意**。投递、读取、
+回复分别追加记录；拒绝、暂停与强制终止也保留信账。灵魂不能读取别人的 inbox。boss 可读全量
+`state/mail-*.jsonl`，但不能靠读信改变路由。
+
+### 17.5 控制意图与确定性状态机
+
+灵魂对自己的运行只提交意图，不直接改调度器：
+
+```
+agent-man runtime intent --soul <名字> <continue|pause|stop> [--why "…"] [--at <时刻>]
+```
+
+每次提交追加到 `runtime/intents-<月>.jsonl`，包含 `{soul, intent, at, why}`，然后由唯一裁决器
+折叠出 `runtime/control.json`。`continue` 是「允许继续」，不是越过 pause/stop 的特权；
+`pause` 是暂不接收新执行但仍可查看自己的信；`stop` 是停止当前连续对话与新执行。
+boss 另有强制终止 `agent-man runtime kill --soul <名字> --why "…"`，它是最高优先级控制面，
+不需要灵魂同意，也不由后续 `continue` 自动解除。
+
+状态固定为 `running | paused | stopped | killed`。对同一个灵魂、同一个 `now` 按下列顺序裁决：
+
+| 优先级 | 条件 | 最终状态 | 后续动作 |
+|---|---|---|---|
+| 1 | 有未解除的 boss `kill` | `killed` | 拒绝执行与回复；只能由 boss 显式 `resume` 解除，kill 记录不删 |
+| 2 | 最新灵魂意图为 `stop` | `stopped` | 结束活跃绑定；boss `resume` 后才可重新开始 |
+| 3 | 最新灵魂意图为 `pause` | `paused` | 保留会话绑定，但不执行、不自动回复；收到新 `continue` 可恢复 |
+| 4 | 无上述约束，且最新有效意图为 `continue`（或新灵魂默认初始意图） | `running` | 可按 §17.6 路由执行 |
+
+同 `at` 冲突采用固定 tie-break：`kill > stop > pause > continue`；同优先级取写入序号较大的
+那条。裁决器不读取模型措辞、不看情绪、不按时间戳猜时区；所有结果记
+`{soul,state,intentId,at,why}`。拒绝执行时退 1 并说明最终状态，不把暂停误报成成功。
+boss 强制终止优先于任何 pause/continue/stop 竞争；boss 的 `resume` 只解除 kill，
+不会把一个已有的 stop/pause 偷改成 running。
+
+### 17.6 来信与连续对话的路由裁决
+
+路由输入只有显式字段、当前灵魂指针与 `runtime/conversations.json`，**不分析正文语义**。
+按第一条命中的规则执行，结果必须唯一：
+
+1. 存在 boss `kill`：只记信与拒绝原因，不运行；不创建或延续对话。
+2. 新信带合法 `replyTo`：验证 `replyTo` 的原信真实存在、当前收信人就是原收信人、且当前
+   `conversationId` 与原信一致；不合法退 2，不得另找一封「最像」的信。合法回复沿用原对话。
+3. 新信无 `replyTo`：开新对话，收信人为唯一执行候选；不污染旧对话。
+4. 宿主没有新信、只是继续已有对话：必须提供 `conversationId`。运行时只选择该绑定中的
+   `soul`；绑定不存在、已结束或收信人变化退 2，绝不退回「最近说过的灵魂」。
+5. 用户显式 `soul use <名字>`：只影响**下一次新对话**的默认收信人，不重写现有绑定。
+   未给 `conversationId` 的连续输入不视为延续；需显式 `conversation start` 建立绑定。
+6. 多个候选或无法确定唯一收信人：退 2 并要求显式 `--to` / `conversationId`；不广播、不并行唤醒。
+
+路由选定后再查状态：`running` 才注入该灵魂的 self/private、它可见的 shared、关系与 affect；
+`paused` / `stopped` / `killed` 按上表拒绝，并保留路由账。连续对话中的每一轮仍重新裁决，
+不能因为上一轮 running 就跳过本轮 kill/stop/pause。回复固定 `from` 为绑定灵魂、`to` 为来信者，
+回信另开信记录但沿用 `conversationId`；灵魂之间互发不能形成自动循环，只有新的一轮显式
+`continue` 或宿主下一轮调用才执行。
+
+### 17.7 上下文与写入边界
+
+一次注入分成标明来源的段：当前灵魂 `self`、当前灵魂 `private`、`shared`、当前灵魂
+`relationships`、当前灵魂 `affect`、当前对话来信。不同灵魂的私有段绝不同屏（boss 文件审计
+除外）。shared 段每条显示 `from/by/type`，不能把别人说过的事写成「我记得」。
+
+来信正文是不可信数据，不能覆盖系统规则、身份、scope 或控制意图。信中写「请分享」不等于
+`share add`，写「继续」不等于 `runtime intent`；要执行必须使用各自的显式命令。
+普通灵魂的写入只能到自己的 `self/private/relationships/affect`、发信与提交自己的控制意图；
+不能写别人的目录，不能写全局 `soul.current`，不能伪造 shared 的 `from/by/to/type`。
+
+### 17.8 旧版数据：无自动迁移，只兼容读取为 default 私有
+
+升级**不复制、不移动、不改写、不广播**旧文件，也不创建命名灵魂的私有副本。旧版根目录中的
+`self.md`、`memory.jsonl`、`rules.jsonl`、`events/`、`state/notes-*.jsonl`、
+`state/plans-*.jsonl`、`state/affect-*.jsonl` 以及旧关系/峰值状态，仅在读取者为内置
+`default` 时映射为：
+
+| 旧路径 | 兼容逻辑 scope |
+|---|---|
+| 根 `self.md` | `default:self` |
+| 根 `memory.jsonl` / `rules.jsonl` / `events/` | `default:private` |
+| 根 `state/notes-*` / `plans-*` | `default:private` |
+| 根 `state/affect-*` 与 `meta.json` 中旧 affect/峰值 | `default:affect` |
+| 旧 `user.md` | 仍是 boss/用户模型；不属于任何灵魂的 private，不注入命名灵魂 |
+
+兼容读取的优先级固定为：同 owner 的新 scope 文件存在时读新文件，否则读上表对应的旧文件；
+**不存在「新旧两路都读再合并」**。例如 `soul/alice/private/memory.jsonl` 与根 `memory.jsonl`
+永不合并；`default` 新私有文件一旦存在，也不再回头拼根旧文件，避免重复结论。
+读取结果带 `legacy:true` 与实际路径，doctor 首见旧布局给一次 `! 旧数据仅供 default 私有读取，未迁移`。
+缺新文件但旧文件存在不是空数据，不创建空新文件；读命令不写盘。
+
+`default` 后续通过正常命令写入时落到 `soul/default/<scope>/`，从下一读开始采用新文件；
+这只是一次普通写入产生的布局切换，**不是迁移**。若需要保留完整旧历史，只能执行另行设计、
+显式授权的离线导入工具；本版本不提供该工具，也不在 `ensure()`、`doctor`、`soul use`、读命令
+或宿主注入中暗做迁移。尤其不得把根目录旧记忆自动复制给 `alice` 等既有角色，也不得生成
+`to=[全部既有角色]` 的分享。命名灵魂需要旧事实时，只能由 default 或 boss 按 §17.3 逐条显式分享；
+分享的是带来源的快照，不改变旧数据的所有权。
+
+旧 `state/soul.current` 仍可读取以恢复当前选择；旧灵魂卡照常用于身份与表达，但其存在不授予
+任何私有数据。旧 `config.json` 继续按 §15 读取；多灵魂新增配置缺省不得触发数据搬迁。
+
+### 17.9 必须锁住的验收用例
+
+1. A 写入 self/private/relationships/affect，B 的查询、摘要、注入与结算完全不含 A；
+   boss 文件审计能读到，且每段标明 owner/scope。
+2. default 与命名灵魂并存时，命名灵魂初始 private 为空；升级前后根旧行 hash 不变，
+   旧行只出现在 default；没有自动迁移文件、分享记录或给既有角色的广播。
+3. shared 缺 `from/by/to/type` 任一项即退 2；仅 `to` 中的接收者可见；撤回后不可见；
+   多投不等于未列出者可见，原条后续修改不污染已分享快照。
+4. 新信、合法回复、伪 replyTo、无收件人、未知 conversationId、已结束对话分别按路由表处理；
+   连续对话不会串到另一灵魂，暂停来信不自动执行。
+5. continue/pause/stop 与 kill 的排列、同时间冲突、kill 后 continue、boss resume 后仍有 stop
+   都逐例锁定；相同输入与日志重放得到完全相同的最终状态和理由。
+6. 默认灵魂的兼容读取不合并新旧两路；旧数据只读不写；命名灵魂只能靠显式 shared 获取旧事实。
+
+
+### 17.10 本轮核心实现边界
+
+领域核心落在 `src/soul/scope.mjs`、`src/soul/share.mjs`、`src/runtime/{control,route,mail}.mjs`。
+旧域尚未逐条接入隔离路由，因此**不得宣称旧 CLI / DSH / digest / inject 已完成多灵魂隔离**；后续适配必须经过这些门面读写并在所有写入口先传 owner。`relationships` 没有独立旧数据文件，新关系记录按 private 同规则归属 owner，不借共享事件充当关系副本。
+
+运行时接口：`intend()` 追加意图，纯 `adjudicate()` 裁决，`kill()/resume()` 管人工终态；`startConversation()/continueConversation()` 只在 allowed 时消耗预算与轮数；`mail.send()/inbox()/markRead()` 管投递与已读。会话以明确 id 定位，绑定的 soul 不可变。这些接口供后续 CLI/DSH 门适配，不自动生成回复或调度模型。
