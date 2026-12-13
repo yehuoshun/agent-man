@@ -33,6 +33,24 @@ export const PART_CALL_ENV = `${PREFIX}PART_CALL`
 // 否则每个零件回问本体时，真源都会把这两条提示报成"不对应任何配置键"。
 export const PART_HINT_ENVS = Object.freeze([`${PREFIX}BIN`, `${PREFIX}REPO`])
 
+// 灵魂绑定与发言人也不是配置键，是"门"上的身份（design §17.3）：CLI 与 DSH 两个门都只认这两个变量。
+// 名字在这里拼一次、解释也在这里写一次——两边各抄一遍，迟早一边认空值为"没绑"、一边认成字面量 default。
+export const SOUL_ENV = `${PREFIX}SOUL`
+export const ACTOR_ENV = `${PREFIX}ACTOR`
+
+// 空值一律当没设（与 AGENT_MAN_HOME 同口径）。没绑灵魂时发言人就是 boss：
+// 信箱里 boss 的来信署名必须是 boss，署成 default 会让回信校验（to 必须等于原发件人）当场退 2。
+export function soulFromEnv(env) {
+  const value = env && typeof env[SOUL_ENV] === 'string' ? env[SOUL_ENV].trim() : ''
+  return value === '' ? null : value
+}
+
+export function actorFromEnv(env, owner = null) {
+  const value = env && typeof env[ACTOR_ENV] === 'string' ? env[ACTOR_ENV].trim() : ''
+  if (value !== '') return value
+  return owner ?? 'boss'
+}
+
 // §15.2 里有四个默认值在 §10 常数表里找不到对应常数：日界 04:00、处境 550、回顾 150、
 // 首步回顾 250。写成常量而不是散在 SCHEMA 里当字面值，一半是为了"只此一份"，
 // 一半是为了标明这四个是缺口——§10 补上常数后，把这四行换成 import 即可。

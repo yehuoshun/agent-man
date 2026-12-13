@@ -1,5 +1,6 @@
-// CLI 门面：认出命令行长什么样、把参数交给 registry、把退出码交回去。
+﻿// CLI 门面：认出命令行长什么样、把参数交给 registry、把退出码交回去。
 // 这里不判断业务（该不该说话、分数怎么算、记忆怎么改都在领域模块里），也不读写任何数据。
+import { config } from '../core/index.mjs'
 import { plugin, resolve } from './registry.mjs'
 
 // 帮助只列**已经接上**的命令：写了却打不通的用法，比不写更误导人。
@@ -57,11 +58,9 @@ export async function main(argv, ctx = {}) {
   const now = clockOf(ctx)
   // owner 只能由这一个门显式绑定；旧调用没给 owner 就是 default 私有 + 旧根回退。
   const owner = typeof ctx.owner === 'string' && ctx.owner.trim() !== '' ? ctx.owner.trim()
-    : (typeof env.AGENT_MAN_SOUL === 'string' && env.AGENT_MAN_SOUL.trim() !== ''
-      ? env.AGENT_MAN_SOUL.trim() : null)
+    : config.soulFromEnv(env)
   const actor = typeof ctx.actor === 'string' && ctx.actor.trim() !== '' ? ctx.actor.trim()
-    : (typeof env.AGENT_MAN_ACTOR === 'string' && env.AGENT_MAN_ACTOR.trim() !== ''
-      ? env.AGENT_MAN_ACTOR.trim() : (owner ?? 'boss'))
+    : config.actorFromEnv(env, owner)
   const call = { ...ctx, env, out, err, now, owner, actor }
 
   // 帮助先于一切：`agent-man memory add --help` 也该看到用法，而不是"参数错"。

@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+﻿import fs from 'node:fs'
 import path from 'node:path'
 
 import * as affect from '../affect/index.mjs'
@@ -362,6 +362,12 @@ function runtimeOf(ctx) {
   return got
 }
 
+// 署名只来自绑定：有 owner 就署它；boss 没有绑定灵魂时署 boss 本人（design §17.3：boss 来信 from=boss）。
+// 这里不能拿 runtimeOf 的 'default' 顶替：那是旧单灵魂的家目录名，不是一封信的寄信人。
+function senderOf(where) {
+  return where.owner === 'default' ? 'boss' : where.owner
+}
+
 // --json 的出口也只有一个：一行、不缩进、别的什么都不许混进 stdout（design §6）。
 function jsonOut(ctx, value) {
   ctx.out(`${JSON.stringify(value)}\n`)
@@ -455,7 +461,7 @@ async function mailSend(ctx) {
   if (to.length !== 1) throw new Error('来信只能有一个明确收信人：--to <灵魂>')
   const where = runtimeOf(ctx)
   const got = await runtime.send(homeOf(ctx), {
-    from: where.owner, to: to[0], text, replyTo: arg(flags, 'replyTo'),
+    from: senderOf(where), to: to[0], text, replyTo: arg(flags, 'replyTo'),
     conversationId: arg(flags, 'conversationId'), at: ctx.now,
   })
   jsonOut(ctx, got)
@@ -528,7 +534,7 @@ async function conversationStart(ctx) {
   if (to.length !== 1) throw new Error('新对话只能有一个收信人：--to <灵魂>')
   const where = runtimeOf(ctx)
   jsonOut(ctx, await runtime.send(homeOf(ctx), {
-    from: where.owner, to: to[0], text, at: ctx.now,
+    from: senderOf(where), to: to[0], text, at: ctx.now,
   }))
   return 0
 }
@@ -1474,7 +1480,7 @@ async function soulUse(ctx) {
     throw new Error(`找不到灵魂卡：${name}（先用 agent-man soul import <卡文件> 导入）`)
   }
   if (ctx.owner !== null && ctx.owner !== undefined) {
-    throw new Error('已绑定 owner 时不能用 soul use 改写全局指针；身份由 AGENT_MAN_SOUL 显式绑定')
+    throw new Error(`已绑定 owner 时不能用 soul use 改写全局指针；身份由 ${config.SOUL_ENV} 显式绑定`)
   }
   // 无 owner 的 boss 操作只改变下一次新对话的默认收信人，不重写现有绑定。
   const rec = await soulCards.use(homeOf(ctx), name, { at: ctx.now, by: 'cli' })

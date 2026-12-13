@@ -1,4 +1,4 @@
-// DSH 宿主适配（design §9）：首步注入 + 两个工具。
+﻿// DSH 宿主适配（design §9/§17）：逐轮注入 + 两个工具。
 // 这一层只做四件事：读配置、挂生命周期、把取数结果递给 src/host、发警告。
 // 业务判断一件都不许写在这里——装什么块由 src/host 决定，写什么由领域门面决定。
 import { randomUUID } from 'node:crypto'
@@ -7,6 +7,7 @@ import { snapshot as affectSnapshot } from '../src/affect/index.mjs'
 import { config, now as nowTs } from '../src/core/index.mjs'
 import {
   affectLine, askParts, beginSession, callTool, compose, recall, situationBudget, TOOLS,
+  adjudicateRuntime, assembleRuntime,
 } from '../src/host/index.mjs'
 import { situation } from '../src/mind/index.mjs'
 import { renderScreen } from '../src/view/index.mjs'
@@ -34,7 +35,7 @@ export function apply(ctx, options = {}) {
     return
   }
 
-  const deps = { cfg, homeDir, env, warn, ctx }
+  const deps = { cfg, homeDir, env, warn, ctx, owner: boundOwner(env), actor: boundActor(env) }
   registerTools(deps)
 
   try {
@@ -60,6 +61,8 @@ let sessionBegun = false
 async function preStep(deps, agent, payload, next) {
   const decision = await next()
   try {
+    // 只在每个用户回合的第一模型步插：step>1 是同回合续跑，再插一条就是重复注入。
+    // 逐轮裁决靠的是每一回合都重跑 buildInjection，不是每一步都插。
     if (!payload || payload.step !== 1) return decision
     if (payload.signal && payload.signal.aborted) return decision
     if (!decision || decision.kind !== 'enter' || !Array.isArray(decision.messages)) return decision
@@ -89,6 +92,20 @@ async function preStep(deps, agent, payload, next) {
 async function buildInjection(deps, { header, userText, at, context = [] }) {
   const { cfg, homeDir } = deps
   const warnings = []
+  const owner = deps.owner ?? null
+  const actor = deps.actor ?? (owner ?? 'boss')
+
+  // 多灵魂门：每一个 pre-step 都重新裁决，上一轮 running 不是本轮许可。
+  // 拒绝态保留路由/控制账，但不读私有、不注入、不自动回复。
+  if (owner !== null) {
+    const scoped = { home: homeDir, owner, actor }
+    const conversationId = typeof deps.conversationId === 'string' ? deps.conversationId : undefined
+    const route = adjudicateRuntime(scoped, { now: at, conversationId })
+    if (route.status !== 'running') return { text: '', warnings: [], status: route.status }
+    const injected = assembleRuntime(scoped, { now: at, budget: cfg.inject.total, decision: route })
+    warnings.push(...injected.warnings)
+    return { text: injected.text, warnings, status: route.status }
+  }
 
   let soul = ''
   // 名字必须由调用方给（soul/inject.build 没有"取当前卡"的默认值），所以先问指针。
@@ -294,7 +311,10 @@ function registerTools(deps) {
           render: (_args, value) => [{ type: 'text', text: value }],
         },
         execute: async (args) => {
-          const box = { home: homeDir, now: nowTs(), env, dayStart: cfg.clock.dayStart }
+          const box = {
+            home: homeDir, owner: deps.owner ?? null, actor: deps.actor ?? (deps.owner ?? 'boss'),
+            now: nowTs(), env, dayStart: cfg.clock.dayStart,
+          }
           return toolText(await callTool(tool.name, args, box))
         },
       })
@@ -344,6 +364,13 @@ function injectionMessage(text) {
   }
 }
 
+// 两个变量的名字与解释都在 core/config：这里只是把同一个答案拿来用，别自己再认一遍空值。
+function boundOwner(env) {
+  return config.soulFromEnv(env)
+}
+function boundActor(env) {
+  return config.actorFromEnv(env, boundOwner(env))
+}
 function messageOf(e) {
   return e && e.message ? e.message : String(e)
 }
