@@ -79,7 +79,7 @@ export function replacedIds(records) {
 // 活条上限 RULE_LIMIT 是**写入口**的事：超了就拒绝并让人先点名要替代谁，
 // 而不是写进去再靠读的时候报"太多了"——规矩不是能让人慢慢挑的东西。
 export async function addRule(home, opts = {}) {
-  const dir = requireHome({ home })
+  const dir = requireHome(home)
   const input = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const base = nowOf({ now: input.now })
   const text = checkText(input.text)
@@ -127,7 +127,7 @@ export async function addRule(home, opts = {}) {
 // now 不参与任何计算：规矩的保留率恒为 1（S0_RULE = Infinity，design §10），
 // 时间再久也不衰减、不过期。留着这个参数只为与其它读命令同形。
 export function listRules(home, opts = {}) {
-  const dir = requireHome({ home })
+  const dir = requireHome(home)
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const { records, skipped } = readRules(home)
   const dead = replacedIds(records)
@@ -151,7 +151,7 @@ export function listRules(home, opts = {}) {
 // 读方按 id 取后写的那行，旧行一个字节不动（AGENTS 五）。
 // at 照抄旧行——规矩不衰减（S0_RULE = Infinity），把 at 往前挪会让"立规矩的时刻"变成"上次复述的时刻"。
 export function markRulesSeen(home, opts = {}) {
-  const dir = requireHome({ home })
+  const dir = requireHome(home)
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const at = nowOf({ now: options.at })
   const wanted = Array.isArray(options.ids) ? options.ids : []

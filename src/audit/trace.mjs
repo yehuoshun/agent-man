@@ -1,7 +1,8 @@
 // audit trace（design §6）：把 digest 落的摘要账倒着读一遍，最近那次在最前。
 // 只读：账本由 digest 写（design §5 末尾"读命令一律不写盘"），这一层没有 appendJsonl 的入口。
 import { AUDIT_LIMIT } from '../core/index.mjs'
-import { listShards, readJsonl, validate } from '../store/index.mjs'
+import { readJsonl, validate } from '../store/index.mjs'
+import { contextOf, stateDataShards } from '../soul/index.mjs'
 
 // --limit 的缺省收在 core（§10 的 AUDIT_LIMIT）：trace 与 timeline 用同一个数，
 // 不然两个读命令会慢慢长出两套口径。
@@ -15,7 +16,7 @@ export function trace({ home, now, limit } = {}) {
   let skipped = 0
 
   // 分片按月（design §3）：跨月必须一起读，否则上次月的账会"凭空消失"。
-  for (const file of listShards(dir, 'trace')) {
+  for (const file of stateDataShards(dir, 'trace')) {
     const { items, bad } = readJsonl(file)
     skipped += bad
     for (const rec of items) {
@@ -71,8 +72,9 @@ function capOf(value) {
 }
 
 function dataHome(home) {
-  if (typeof home !== 'string' || home.trim() === '') {
+  const dir = typeof home === 'string' ? home.trim() : home
+  if (dir === undefined || dir === null || (typeof dir === 'string' && dir === '')) {
     throw new Error('trace 需要一个数据目录：home 为空（应由调用方从 AGENT_MAN_HOME 解析）')
   }
-  return home.trim()
+  return contextOf(dir)
 }

@@ -8,6 +8,7 @@ import {
 } from '../core/index.mjs'
 import { events, listRules, ls as memoryLs } from '../memory/index.mjs'
 import { atOf, fit, idOf, rank, textOf } from '../recall/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 
 // 天→毫秒只是单位换算，不是 §10 的常数：30 天这个数来自 core（design §5）。
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -242,7 +243,7 @@ function readEvents(dir, at, from) {
 // 窗口只卡下界：记录的 at 是"这条什么时候写下的"，不是"什么时候开始算数"（那是 from）。
 // 发号撞了同一毫秒时 add 会把 at 往后挪 1ms，卡上界就会让刚写下的结论在摘要里消失。
 function readConclusions(dir, at, from) {
-  const got = memoryLs({ since: from }, { home: dir, now: at })
+  const got = memoryLs({ since: from }, { ...dir, now: at })
   return { items: got.items, skipped: got.skipped ?? 0 }
 }
 
@@ -256,11 +257,11 @@ function readLiveRules(dir, at) {
 // home / now / budget 的解析只写这一份：run 与 build 必须同一套口径。
 // 抄第二份的后果是"CLI 觉得是 1200、build 觉得是 NaN"，而 NaN 不报错，只会让预算失效。
 export function requireHome(home) {
-  const dir = typeof home === 'string' ? home.trim() : ''
-  if (dir === '') {
+  const dir = typeof home === 'string' ? home.trim() : home
+  if (dir === undefined || dir === null || (typeof dir === 'string' && dir === '')) {
     throw new Error('digest 需要一个数据目录：home 为空（应由调用方从 AGENT_MAN_HOME 解析）')
   }
-  return dir
+  return contextOf(dir)
 }
 
 export function nowOf(now) {

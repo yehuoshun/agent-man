@@ -34,7 +34,7 @@ export function record(opts = {}) {
     throw new Error(`账本这一行不合法：${check.errors.join('；')}`)
   }
   // 第一次写盘才建目录（design §3：写入才初始化）；目录不在时 appendJsonl 会 ENOENT。
-  ensure(dir)
+  ensure(dir.home)
   const file = stateDataFile(ctx, 'trace', at)
   appendJsonl(file, line)
   return { ...line, file }

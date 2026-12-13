@@ -4,8 +4,7 @@
 import { DEFAULT_WINDOW_DAYS, now as coreNow } from '../core/index.mjs'
 import * as intent from '../intent/index.mjs'
 import * as memory from '../memory/index.mjs'
-import { listShards, readJsonl, validate } from '../store/index.mjs'
-
+import { contextOf } from '../soul/index.mjs'
 // 天→毫秒只是单位换算，不是 §10 那种调参常数；30 天这个数只从 core 取。
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -27,21 +26,13 @@ export function timeline({ home, now, limit, all } = {}) {
 
   // 情景：事件分片按月（design §3），跨月一起读；形状不合法的行读不出正文，计入 skipped。
   const from = since === null ? {} : { from: since }
-  for (const file of listShards(dir, 'events', from)) {
-    const { items, bad } = readJsonl(file)
-    skipped += bad
-    for (const rec of items) {
-      if (!validate('events', rec).ok) {
-        skipped += 1
-        continue
-      }
-      add(rec.at, 'event', rec.id, rec.text)
-    }
-  }
+  const scenes = memory.events(dir, from)
+  skipped += scenes.bad
+  for (const rec of scenes.items) add(rec.at, 'event', rec.id, rec.text)
 
   // 结论：失效的版本也在时间里留过一笔（to/by 是事后写的，at 没变），所以拿全量含失效。
   // "同一 key 收口成哪条"是 memory 的判断（design §4），这里不重算，只按 id 逐条摆上去。
-  const conclusions = memory.ls({ all: true }, { home: dir, now: base })
+  const conclusions = memory.ls({ all: true }, { ...dir, now: base })
   skipped += conclusions.skipped
   for (const rec of conclusions.items) add(rec.at, 'memory', rec.id, rec.fact)
 
@@ -93,8 +84,9 @@ function capOf(value) {
 }
 
 function dataHome(home) {
-  if (typeof home !== 'string' || home.trim() === '') {
+  const dir = typeof home === 'string' ? home.trim() : home
+  if (dir === undefined || dir === null || (typeof dir === 'string' && dir === '')) {
     throw new Error('timeline 需要一个数据目录：home 为空（应由调用方从 AGENT_MAN_HOME 解析）')
   }
-  return home.trim()
+  return contextOf(dir)
 }
