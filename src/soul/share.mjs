@@ -57,7 +57,9 @@ export function listShared(home, input = {}) {
     if (last && last.op === 'revoke' && last.to.includes(recipient)) continue
     items.push({ ...item, owner: recipient, scope: 'shared' })
   }
-  items.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))
+  // 同一毫秒的并列按 id 码位比，不用 localeCompare：后者受 ICU 版本与语言环境影响，
+  // 换台机器、换个 locale，同一份分享账就可能排出不同次序（AGENTS 五的规矩，仓库别处也一样）。
+  items.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return { owner: recipient, scope: 'shared', items, bad: records.bad }
 }
 
