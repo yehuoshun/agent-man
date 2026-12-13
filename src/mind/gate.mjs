@@ -2,7 +2,8 @@
 // 该说什么由宿主决定，这里只回一个判决与一句给人看的理由（design §7 的 gate 只有 judge）。
 import { AFFECT_BASE, CUE_MIN_GAP, CUE_MOOD_DIV, QUIET, clock, config, now } from '../core/index.mjs'
 import { snapshot } from '../affect/index.mjs'
-import { appendJsonl, ensure, stateFile } from '../store/index.mjs'
+import { appendJsonl, ensure } from '../store/index.mjs'
+import { contextOf, stateDataFile } from '../soul/index.mjs'
 import { lastSaid, markSaid, state as debtState } from './debt.mjs'
 
 // 单位换算，不是 §10 的调参常数。
@@ -15,21 +16,22 @@ const MINUTES_PER_HOUR = 60
 // 顺序是 force ＞ 静默 ＞ 最小间隔 ＞ 到底有没有事由。
 export function judge(homeDir, options = {}) {
   const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
-  const home = call.home
+  const ctx = contextOf(call)
+  const home = ctx.home
   if (typeof home !== 'string' || home === '') {
     throw new TypeError('开口门要知道家在哪：judge(home, { now }) 或 judge({ home, now })')
   }
   const at = Number.isFinite(call.now) ? call.now : now()
   const warnings = []
   const cfg = call.cfg ?? config.load({ homeDir: home, now: at, warn: (m) => warnings.push(m) })
-  const debts = call.debts ?? debtState(home, { now: at, cfg })
-  const mood = affectOf(home, at)
+  const debts = call.debts ?? debtState(ctx, { now: at, cfg })
+  const mood = affectOf(ctx, at)
   // §7 表里 judge 还认 minGap 与 quiet 两个口子（命令行 --min-gap / --peek 落在这儿）：
   // 给了就按给的算，没给才落回配置与钟点。门槛照样乘情绪系数。
   const base = Number.isFinite(call.minGap) && call.minGap >= 0 ? call.minGap : spanOf(cfg)
   const factor = 1 + (AFFECT_BASE.v - mood.v) / CUE_MOOD_DIV
   const minGap = Math.round(base * factor)
-  const said = lastSaid(home)
+  const said = lastSaid(ctx)
   const idle = said.at === null ? null : at - said.at
   const span = quietAt(at, cfg)
   const quiet = typeof call.quiet === 'boolean' ? call.quiet : span.quiet
@@ -113,7 +115,7 @@ export function record(homeDir, verdict) {
   }
   const at = Number.isFinite(verdict.at) ? verdict.at : now()
   const mood = verdict.affect ?? affectOf(homeDir, at)
-  ensure(homeDir)
+  ensure(contextOf(homeDir).home)
   const line = {
     at,
     said: verdict.say,
@@ -127,7 +129,7 @@ export function record(homeDir, verdict) {
       why: kindsOf(mood),
     },
   }
-  appendJsonl(stateFile(homeDir, 'judge', at), line)
+  appendJsonl(stateDataFile(homeDir, 'judge', at), line)
   return line
 }
 

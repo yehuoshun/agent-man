@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { appendJsonl, readJsonl } from '../store/index.mjs'
+import { appendJsonl, metaFile, readJsonl } from '../store/index.mjs'
 import { dayKey, monthKey } from '../core/index.mjs'
 import { dir } from './store.mjs'
 
@@ -65,8 +65,45 @@ export function privateDataShards(input, kind) {
 
 export function affectDataFile(input, at) {
   const ctx = contextOf(input)
-  if (ctx.owner !== null) return scopePath(ctx.home, ctx.owner, 'affect', `${monthKey(at)}.jsonl`)
+  if (ctx.owner !== null) return scopePath(ctx.home, ctx.owner, 'affect', `affect-${monthKey(at)}.jsonl`)
   return path.join(ctx.home, 'state', `affect-${monthKey(at)}.jsonl`)
+}
+
+export function affectMetaFile(input) {
+  const ctx = contextOf(input)
+  return ctx.owner === null
+    ? metaFile(ctx.home)
+    : scopePath(ctx.home, ctx.owner, 'affect', 'state.json')
+}
+
+export function privateMetaFile(input) {
+  const ctx = contextOf(input)
+  return ctx.owner === null
+    ? metaFile(ctx.home)
+    : scopePath(ctx.home, ctx.owner, 'private', 'state.json')
+}
+
+export function stateDataFile(input, kind, at) {
+  if (kind !== 'judge' && kind !== 'trace') throw new TypeError(`未知状态账类型：${String(kind)}`)
+  const ctx = contextOf(input)
+  return ctx.owner === null
+    ? path.join(ctx.home, 'state', `${kind}-${monthKey(at)}.jsonl`)
+    : scopePath(ctx.home, ctx.owner, 'private', `${kind}-${monthKey(at)}.jsonl`)
+}
+
+export function stateDataShards(input, kind) {
+  const ctx = contextOf(input)
+  if (ctx.owner === null) return legacyStateShards(ctx.home, kind)
+  const root = scopePath(ctx.home, ctx.owner, 'private')
+  const names = stateNames(root, kind)
+  const result = names.map((name) => path.join(root, name))
+  if (ctx.owner === 'default') {
+    const present = new Set(names)
+    for (const file of legacyStateShards(ctx.home, kind)) {
+      if (!present.has(path.basename(file))) result.push(file)
+    }
+  }
+  return result.sort()
 }
 
 export function readableAffectData(input, at) {
@@ -191,7 +228,7 @@ function affectNames(root) {
     if (e && e.code === 'ENOENT') return []
     throw e
   }
-  return names.filter((one) => one.isFile() && /^\d{4}-\d{2}\.jsonl$/.test(one.name))
+  return names.filter((one) => one.isFile() && /^affect-\d{4}-\d{2}\.jsonl$/.test(one.name))
     .map((one) => one.name)
 }
 
@@ -206,6 +243,23 @@ function legacyAffectShards(home) {
   }
   return names.filter((one) => one.isFile() && /^affect-\d{4}-\d{2}\.jsonl$/.test(one.name))
     .map((one) => path.join(root, one.name))
+}
+
+function legacyStateShards(home, kind) {
+  return stateNames(path.join(home, 'state'), kind)
+    .map((name) => path.join(home, 'state', name))
+}
+
+function stateNames(root, kind) {
+  let names = []
+  try {
+    names = fs.readdirSync(root, { withFileTypes: true })
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return []
+    throw e
+  }
+  const pattern = new RegExp(`^${kind}-\\d{4}-\\d{2}\\.jsonl$`)
+  return names.filter((one) => one.isFile() && pattern.test(one.name)).map((one) => one.name)
 }
 
 function safePart(value) {

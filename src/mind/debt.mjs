@@ -7,7 +7,8 @@ import {
 } from '../core/index.mjs'
 import { plans } from '../intent/index.mjs'
 import { events } from '../memory/index.mjs'
-import { ensure, metaFile, readJson, writeAtomic } from '../store/index.mjs'
+import { ensure, readJson, writeAtomic } from '../store/index.mjs'
+import { contextOf, privateMetaFile } from '../soul/index.mjs'
 
 // 单位换算，不是 §10 的调参常数。
 const HOUR = 60 * 60 * 1000
@@ -21,7 +22,7 @@ export function state(homeDir, options = {}) {
   const input = Number.isFinite(options) ? { now: options } : options
   const at = Number.isFinite(input.now) ? input.now : now()
   const warnings = []
-  const cfg = input.cfg ?? config.load({ homeDir, now: at, warn: (m) => warnings.push(m) })
+  const cfg = input.cfg ?? config.load({ homeDir: contextOf(homeDir).home, now: at, warn: (m) => warnings.push(m) })
   const limits = limitsOf(cfg)
   const meta = readMeta(homeDir)
   const debt = debtOf(meta.doc)
@@ -92,7 +93,7 @@ export async function bump(homeDir, input = {}) {
   }
   // lastAt 是"上次巩固"，bump 只往下加账，不动它；没有就不写这一格。
   if (before.lastAt !== null) debt.lastAt = before.lastAt
-  ensure(homeDir)
+  ensure(contextOf(homeDir).home)
   const saved = await save(homeDir, meta, { debt })
   return { at, debt: { ...debt, lastAt: before.lastAt }, ...saved }
 }
@@ -101,7 +102,7 @@ export async function bump(homeDir, input = {}) {
 export async function settle(homeDir, input = {}) {
   const at = Number.isFinite(input.at) ? input.at : now()
   const meta = readMeta(homeDir)
-  ensure(homeDir)
+  ensure(contextOf(homeDir).home)
   const debt = { unconsolidated: 0, unreflected: 0, lastAt: at }
   const saved = await save(homeDir, meta, { debt })
   return { at, debt, ...saved }
@@ -119,14 +120,14 @@ export async function markSaid(homeDir, input = {}) {
   const at = Number.isFinite(input) ? input : input.at
   if (!Number.isFinite(at)) throw new TypeError('markSaid 要给时刻（epoch ms）：时间只解释一次')
   const meta = readMeta(homeDir)
-  ensure(homeDir)
+  ensure(contextOf(homeDir).home)
   const saved = await save(homeDir, meta, { lastCueAt: at })
   return { at, ...saved }
 }
 
 // 状态文件里我们管的那一格。缺文件、缺键都按"还没记过"算；整个文件读不懂才算坏（拒写）。
 function readMeta(homeDir) {
-  const doc = readJson(metaFile(homeDir))
+  const doc = readJson(privateMetaFile(homeDir))
   if (doc === null) return { doc: {}, bad: false }
   if (doc.__bad === true || !isPlain(doc)) return { doc: {}, bad: true }
   return { doc, bad: false }
@@ -137,7 +138,7 @@ async function save(homeDir, meta, patch) {
   if (meta.bad) {
     return { saved: false, why: '状态文件读不懂，这一笔没写（不覆盖别人的键）' }
   }
-  await writeAtomic(metaFile(homeDir), `${JSON.stringify({ ...meta.doc, ...patch }, null, 2)}\n`)
+  await writeAtomic(privateMetaFile(homeDir), `${JSON.stringify({ ...meta.doc, ...patch }, null, 2)}\n`)
   return { saved: true, why: '' }
 }
 

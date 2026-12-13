@@ -9,12 +9,14 @@ import { snapshot as affectOf } from '../affect/index.mjs'
 import { notes, plans } from '../intent/index.mjs'
 import { events, ls } from '../memory/index.mjs'
 import { atOf, costOf, idOf, retention, textOf } from '../recall/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { lastSaid, state as debtState } from './debt.mjs'
 import { quietAt } from './gate.mjs'
 
 export function situation(homeDir, options = {}) {
   const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
-  const home = call.home
+  const ctx = contextOf(call)
+  const home = ctx.home
   if (typeof home !== 'string' || home === '') {
     throw new TypeError('处境要知道家在哪：situation(home, { now }) 或 situation({ home, now })')
   }
@@ -24,15 +26,15 @@ export function situation(homeDir, options = {}) {
   const budget = Number.isFinite(call.budget) ? call.budget : budgetOf(cfg)
 
   const quiet = quietAt(at, cfg).quiet
-  const debts = call.debts ?? debtState(home, { now: at, cfg })
-  const said = lastSaid(home)
-  const openPlans = plans.list(home, { now: at })
-  const openNotes = notes.list(home, { now: at })
+  const debts = call.debts ?? debtState(ctx, { now: at, cfg })
+  const said = lastSaid(ctx)
+  const openPlans = plans.list(ctx, { now: at })
+  const openNotes = notes.list(ctx, { now: at })
 
   // "上次开口之后有几条新记忆"：没有上次开口就不数了，view 那头自己会说"还没开过口"。
   const got = said.at === null
     ? { items: [], bad: debts.bad.events }
-    : events(home, { from: said.at, to: at })
+    : events(ctx, { from: said.at, to: at })
   const since = said.at === null
     ? null
     : { at: said.at, text: rel(said.at, at), fresh: got.items.length }
@@ -68,7 +70,7 @@ export function situation(homeDir, options = {}) {
     trigger: typeof one.trigger === 'string' ? one.trigger : '',
     when: Number.isFinite(one.when) ? one.when : null,
   }))
-  const lib = ls({ all: true, live: true }, { home, now: at })
+  const lib = ls({ all: true, live: true }, { ...ctx, now: at })
   const weakRows = lib.items
     .map((rec) => ({
       id: idOf(rec),
@@ -120,7 +122,7 @@ export function situation(homeDir, options = {}) {
   const partLines = linesOf(call.parts)
   const suggestLines = []
   if (partLines.length > 0) {
-    const feel = call.affect ?? affectOf(home, { now: at })
+    const feel = call.affect ?? affectOf(ctx, { now: at })
     const drive = driveOf(call.knobs)
     const eager = openTo(drive, feel)
     if (!eager) {

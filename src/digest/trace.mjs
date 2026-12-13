@@ -3,7 +3,8 @@
 // 就只能靠模型自己回忆，而那正是这个项目要修的病。
 //
 // 这一层只有写：读账归 audit.trace（design §6），一处写一处读，口径不会岔开。
-import { appendJsonl, ensure, stateFile, validate } from '../store/index.mjs'
+import { appendJsonl, ensure, validate } from '../store/index.mjs'
+import { contextOf, stateDataFile } from '../soul/index.mjs'
 
 import { nowOf, requireHome } from './build.mjs'
 
@@ -12,6 +13,7 @@ import { nowOf, requireHome } from './build.mjs'
 // 抬头文本由当天的候选数决定，记形态才是一份不会过期的账。
 export function record(opts = {}) {
   const dir = requireHome(opts.home)
+  const ctx = contextOf(opts.home)
   const at = nowOf(opts.now)
   const line = {
     at,
@@ -33,7 +35,7 @@ export function record(opts = {}) {
   }
   // 第一次写盘才建目录（design §3：写入才初始化）；目录不在时 appendJsonl 会 ENOENT。
   ensure(dir)
-  const file = stateFile(dir, 'trace', at)
+  const file = stateDataFile(ctx, 'trace', at)
   appendJsonl(file, line)
   return { ...line, file }
 }
