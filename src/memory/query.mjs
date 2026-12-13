@@ -1,5 +1,8 @@
 import { DEFAULT_WINDOW_DAYS } from '../core/index.mjs'
-import { appendJsonl, listShards, readJsonl, validate } from '../store/index.mjs'
+import { appendJsonl, readJsonl, validate } from '../store/index.mjs'
+import { contextOf, privateDataFile, privateDataShards } from '../soul/index.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
 
 import {
   eventIndex,
@@ -77,14 +80,14 @@ export function list(opts = {}, ctx = {}) {
 // 分片名只做粗筛，精确到毫秒的窗口在这里再判一次；坏行（JSON 坏了或过不了 schema）
 // 跳过并计数，由调用方用 "! " 报出去——一行坏掉不该让整份情景读不出来。
 export function events(home, opts = {}) {
-  const dir = requireHome({ home })
+  const input = typeof home === 'string' ? home : { ...home, ...opts }
   const since = boundOf(opts.from, 'from')
   const until = boundOf(opts.to, 'to')
   const items = []
   let bad = 0
 
-  for (const file of listShards(dir, 'events', { from: since, to: until })) {
-    const got = readJsonl(file)
+  for (const source of privateDataShards(input, 'events')) {
+    const got = readJsonl(source.path)
     bad += got.bad
     for (const rec of got.items) {
       if (!validate('events', rec).ok) {
@@ -190,14 +193,14 @@ export function orphan(ctx = {}) {
 // 算成"它发生得更多"，那是两件事。
 // ids 去重：同一个 id 记两次就是 seen +2，而它只在这一屏里被复述了一次。
 export function markSeen(home, opts = {}) {
-  const dir = requireHome({ home })
+  const input = contextOf(home)
   const at = nowOf({ now: opts.at })
   const marked = []
   const skipped = []
   const failed = []
 
   for (const id of uniqueIds(opts.ids)) {
-    const found = show(id, { home: dir, now: at })
+    const found = show(id, { ...input, now: at })
     const rec = found.record
     if (rec === null) {
       skipped.push({ id, why: '这条结论已经找不到了：不 +1，也不替它补一条记录' })
@@ -212,7 +215,9 @@ export function markSeen(home, opts = {}) {
       continue
     }
     try {
-      appendJsonl(memoryFile(dir), bumpSeen(rec))
+      const file = privateDataFile(input, 'memory')
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      appendJsonl(file, bumpSeen(rec))
       marked.push(id)
     } catch (err) {
       // 盘写失败既不能装作记上了，也不该让整个摘要消失：说清哪条没记上，由调用方报出去。

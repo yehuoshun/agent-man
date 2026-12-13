@@ -1,5 +1,8 @@
 import { EVENTS_MAX, cost } from '../core/index.mjs'
-import { appendJsonl, claim, ensure, eventsFile, validate } from '../store/index.mjs'
+import { appendJsonl, claim, ensure, validate } from '../store/index.mjs'
+import { privateDataFile } from '../soul/index.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
 
 // 日界只有一个解释器（core/time 的 dayKey），这一层只把配置里的 HH:MM 原样往下递：
 // 号里的日期、事件分片名、自我块的日期段三者必须同一天，否则凌晨记的事会分裂成两天。
@@ -79,8 +82,10 @@ export async function add(entry, ctx = {}) {
 
   // 先落新条再收口：中途崩了会留下两条活记录（conflict 看得见），
   // 反过来则会留下"旧的已失效、新的没写"——那才是真的丢记忆。
-  appendJsonl(memoryFile(home), record)
-  for (const old of live) appendJsonl(memoryFile(home), closureOf(old, record.at, record.id))
+  const file = memoryFile(ctx, { write: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  appendJsonl(file, record)
+  for (const old of live) appendJsonl(file, closureOf(old, record.at, record.id))
 
   return { status: 'added', id, record, replaced: live.map((rec) => rec.id), skipped }
 }
@@ -137,8 +142,10 @@ export async function revise(id, patch, ctx = {}) {
 
   // 先落新版本、再收口旧的：中途崩会留下两条活记录（conflict 报得出），
   // 反过来会留下"旧的失效、新的没写"——那才是真的丢记忆。
-  appendJsonl(memoryFile(home), record)
-  appendJsonl(memoryFile(home), closureOf(current, record.at, record.id))
+  const file = memoryFile(ctx, { write: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  appendJsonl(file, record)
+  appendJsonl(file, closureOf(current, record.at, record.id))
 
   return { status: 'revised', id: nextId, from: current.id, record, skipped: state.skipped }
 }
@@ -238,6 +245,8 @@ export async function eventAdd(input, ctx = {}) {
   const { ok, errors } = validate('events', record)
   if (!ok) throw new Error(errors.join('；'))
 
-  appendJsonl(eventsFile(home, at, dayOpts(ctx)), record)
+  const file = privateDataFile(ctx, 'events', at, dayOpts(ctx))
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  appendJsonl(file, record)
   return { id, at, cost: price, record }
 }

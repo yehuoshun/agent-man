@@ -1,7 +1,9 @@
 import path from 'node:path'
+import fs from 'node:fs'
 
 import { RULE_LIMIT, RULE_MAX, cost } from '../core/index.mjs'
 import { appendJsonl, claim, ensure, readJsonl, validate } from '../store/index.mjs'
+import { contextOf, privateDataFile, readablePrivateData } from '../soul/index.mjs'
 
 import { nowOf, requireHome, timeOf } from './shape.mjs'
 
@@ -10,8 +12,8 @@ import { nowOf, requireHome, timeOf } from './shape.mjs'
 // 旧条永不改写：被替代时只在**新条**里记 supersedes，旧行逐字不动。
 // 所以这里没有 memory 那样的版本链（同 id 多行），一个 id 一辈子只有一行。
 
-export function rulesFile(home) {
-  return path.join(home, 'rules.jsonl')
+export function rulesFile(home, { write = false } = {}) {
+  return write ? privateDataFile(home, 'rules') : readablePrivateData(home, 'rules').path
 }
 
 // 一条规矩只有这六个字段。少一个的旧行按坏行跳过并计数（AGENTS 五），
@@ -46,8 +48,8 @@ export function assertRule(rec) {
 // 读全量：坏行跳过计数，不因为一行坏掉让所有规矩消失。
 // 同一 id 出现多行只可能来自"绕过门面重复追加"，取后写的（追加序即时间序）。
 export function readRules(home) {
-  const dir = requireHome({ home })
-  const { items, bad } = readJsonl(rulesFile(dir))
+  const dir = contextOf(home).home
+  const { items, bad } = readJsonl(rulesFile(home))
   let skipped = bad
   const latest = new Map()
   for (const rec of items) {
@@ -85,7 +87,7 @@ export async function addRule(home, opts = {}) {
   const wanted = checkSupersedes(input.supersedes)
   const at = timeOf(input.at, base, 'at') ?? base
 
-  const { records, skipped } = readRules(dir)
+  const { records, skipped } = readRules(home)
   const dead = replacedIds(records)
   const live = records.filter((rec) => !dead.has(rec.id))
 
@@ -110,7 +112,9 @@ export async function addRule(home, opts = {}) {
   const id = await claim(dir, 'r', at, { dayStart: input.dayStart ?? 0 })
   const record = assertRule({ id, at, text, why, supersedes: wanted, seen: 0 })
   // 写入还是那条唯一的路（open → write → fsync → 读回自己那行）：规矩也不能例外。
-  appendJsonl(rulesFile(dir), record)
+  const file = rulesFile(home, { write: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  appendJsonl(file, record)
 
   return { status: 'added', id, record, superseded: wanted, live: liveAfter, limit: RULE_LIMIT, skipped }
 }
@@ -125,7 +129,7 @@ export async function addRule(home, opts = {}) {
 export function listRules(home, opts = {}) {
   const dir = requireHome({ home })
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
-  const { records, skipped } = readRules(dir)
+  const { records, skipped } = readRules(home)
   const dead = replacedIds(records)
   const live = records.filter((rec) => !dead.has(rec.id))
   const picked = options.all === true ? records : live
@@ -151,7 +155,7 @@ export function markRulesSeen(home, opts = {}) {
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const at = nowOf({ now: options.at })
   const wanted = Array.isArray(options.ids) ? options.ids : []
-  const { records } = readRules(dir)
+  const { records } = readRules(home)
   const byId = new Map(records.map((rec) => [rec.id, rec]))
 
   const marked = []
@@ -178,7 +182,9 @@ export function markRulesSeen(home, opts = {}) {
     }
     try {
       ensure(dir)
-      appendJsonl(rulesFile(dir), copy)
+      const file = rulesFile(home, { write: true })
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      appendJsonl(file, copy)
       marked.push(id)
     } catch (e) {
       failed.push({ id, why: `seen 没能落盘：${e && e.message ? e.message : String(e)}` })

@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { SELF_MAX, cost, dayKey } from '../core/index.mjs'
 import { ensure, writeAtomic } from '../store/index.mjs'
+import { contextOf, privateFile, readableSelf } from '../soul/index.mjs'
 
 import { nowOf, requireHome } from './shape.mjs'
 
@@ -14,8 +15,18 @@ import { nowOf, requireHome } from './shape.mjs'
 // 预算按整份文本算：SELF_MAX cost 是这份文件的天花板（design §10），
 // 拆成"每段多少"没有意义——注入时读的永远是整份。
 
-export function selfFile(home) {
-  return path.join(home, 'self.md')
+export function selfFile(home, { write = false } = {}) {
+  const ctx = contextOf(home)
+  if (ctx.owner === null) return path.join(ctx.home, 'self.md')
+  return write ? writableSelf(ctx) : readableSelf(ctx.home, ctx.owner).path
+}
+
+function writableSelf(home) {
+  const ctx = contextOf(home)
+  if (ctx.owner === null) return path.join(ctx.home, 'self.md')
+  return readableSelf(ctx.home, ctx.owner).legacy
+    ? path.join(ctx.home, 'soul', ctx.owner, 'self.md')
+    : readableSelf(ctx.home, ctx.owner).path
 }
 
 // 读：没有这个文件是正常状态（还没写过自我块），返回空文本而不是抛。

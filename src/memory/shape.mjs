@@ -1,7 +1,6 @@
-import path from 'node:path'
-
 import { MEMORY_MAX, cost, now as coreNow, parseWhen } from '../core/index.mjs'
-import { listShards, readJsonl, validate } from '../store/index.mjs'
+import { readJsonl, validate } from '../store/index.mjs'
+import { contextOf, privateDataFile, privateDataShards, readablePrivateData } from '../soul/index.mjs'
 
 // 一条语义记忆的字段就这十个（design §4）。写入、读取、复制都按这张表走：
 // 少一个字段的旧行在读取时算坏行，而不是拿 at 或 0 去替它猜一个值。
@@ -12,17 +11,14 @@ export const PATCHABLE = new Set(['fact', 'imp'])
 // --imp 0..3 是命令面写死的范围（design §6），不在 §10 的常数表里，所以住这里。
 export const IMP_MAX = 3
 
-export function memoryFile(home) {
-  return path.join(home, 'memory.jsonl')
+export function memoryFile(input, { write = false } = {}) {
+  if (write) return privateDataFile(input, 'memory')
+  return readablePrivateData(input, 'memory').path
 }
 
-// ctx 是这一层唯一能看到数据目录的地方：home 由 CLI 从 AGENT_MAN_HOME 解析后传进来。
+// ctx 同时携带 root home 与 owner；claim/config 等全局能力只取 root home。
 export function requireHome(ctx) {
-  const home = ctx && typeof ctx.home === 'string' ? ctx.home.trim() : ''
-  if (home === '') {
-    throw new Error('memory 需要一个数据目录：ctx.home 为空（应由调用方从 AGENT_MAN_HOME 解析）')
-  }
-  return home
+  return contextOf(ctx).home
 }
 
 // 时间只由 core/time 解释（AGENTS 二·3）：字符串在这里一次性变成 epoch ms，
@@ -147,7 +143,7 @@ export function assertRecord(rec) {
 // 坏行（解析失败或形状不合法）跳过并计数，绝不因为一行坏掉丢整份记忆。
 export function readState(ctx) {
   const home = requireHome(ctx)
-  const { items, bad } = readJsonl(memoryFile(home))
+  const { items, bad } = readJsonl(memoryFile(ctx))
   let skipped = bad
   const latest = new Map()
   for (const rec of items) {
@@ -193,11 +189,10 @@ export function closureOf(rec, at, byId) {
 // 事件只在这里读：证据要落在真实事件上，"解析不到"才是拒绝的依据（design §4）。
 // 形状不合法的行既不算证据、也不丢掉——计数进 skipped，别让一条坏行假装事件存在。
 export function eventIndex(ctx) {
-  const home = requireHome(ctx)
   const index = new Map()
   let skipped = 0
-  for (const file of listShards(home, 'events')) {
-    const { items, bad } = readJsonl(file)
+  for (const source of privateDataShards(ctx, 'events')) {
+    const { items, bad } = readJsonl(source.path)
     skipped += bad
     for (const rec of items) {
       if (!validate('events', rec).ok) {
