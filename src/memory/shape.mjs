@@ -18,6 +18,9 @@ export function memoryFile(input, { write = false } = {}) {
 
 // ctx 同时携带 root home 与 owner；claim/config 等全局能力只取 root home。
 export function requireHome(ctx) {
+  if (ctx === undefined || ctx === null || ctx === '') {
+    throw new TypeError('需要一个数据目录 home，不能往当前工作目录写')
+  }
   if (typeof ctx === 'string') {
     if (ctx.trim() === '') throw new TypeError('数据目录 home 不能为空')
     return ctx
