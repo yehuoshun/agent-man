@@ -85,6 +85,13 @@ export const TOOLS = Object.freeze([
 // 每个动作一条规则：缺哪些字段、怎么给、调哪个门面。
 // 门面的名字照 design §7 写（memory/events add、memory/rules add、memory/self append）：
 // v1 的 memory 门面还没这三条写入，所以拿不到就叫"还没接上"，绝不改个名字硬凑。
+// owner-aware：所有领域调用统一收 { home, owner, actor }；裸 home 只允许出现在 scoped 里。
+function scoped(ctx) {
+  return { home: ctx.home, owner: ctx.owner ?? null, actor: ctx.actor ?? 'boss' }
+}
+function scopedOpts(ctx) {
+  return { ...scoped(ctx), now: ctx.now, dayStart: ctx.dayStart }
+}
 const WRITE_RULES = new Map([
   ['event add', {
     need: ['text'],
@@ -99,13 +106,13 @@ const WRITE_RULES = new Map([
       }
       const out = await memory.eventAdd(
         { ...pick(a, ['text', 'imp', 'cues']), src, at: atOf(a, ctx) },
-        { home: ctx.home, now: ctx.now, dayStart: ctx.dayStart },
+        { home: ctx.home, owner: ctx.owner ?? null, actor: ctx.actor ?? 'boss', now: ctx.now, dayStart: ctx.dayStart },
       )
       // 欠账是"该巩固了"的唯一计数器（§14.9）：记了情景不记账，门槛就永远到不了。
       // 记不上也不该让这次写入失败——情景已经落盘了，说清楚就够。
       let warn = ''
       try {
-        const bumped = await debt.bump(ctx.home, { at: out.at, imp: out.record?.imp ?? 1 })
+        const bumped = await debt.bump(scoped(ctx), { at: out.at, imp: out.record?.imp ?? 1 })
         if (!bumped.saved) warn = `\n! 欠账没记上：${bumped.why}`
       } catch (e) {
         warn = `\n! 欠账没记上：${e instanceof Error ? e.message : String(e)}`
@@ -129,7 +136,7 @@ const WRITE_RULES = new Map([
         imp: a.imp,
         evidence: { ids: evidenceIds(a.evidence) },
         at: atOf(a, ctx),
-      }, { home: ctx.home, now: ctx.now, dayStart: ctx.dayStart })
+      }, scopedOpts(ctx))
       if (out.status === 'same') return `同样的结论已经在（${out.id}）：没写第二份`
       const replaced = out.replaced.length > 0 ? `，取代了 ${out.replaced.join('、')}` : ''
       return `已记下结论 ${out.id}${replaced}`
@@ -139,7 +146,7 @@ const WRITE_RULES = new Map([
     need: ['text', 'why'],
     hint: 'rule add 要 text（什么规矩）与 why（为什么立它）：没有理由的规矩立不住',
     run: async (a, ctx) => {
-      const out = await memory.addRule(ctx.home, {
+      const out = await memory.addRule(scoped(ctx), {
         text: a.text,
         why: a.why,
         supersedes: a.supersedes,
@@ -155,7 +162,7 @@ const WRITE_RULES = new Map([
     need: ['text', 'trigger'],
     hint: 'note add 要 text（记什么）与 trigger（说到什么该想起它）',
     run: async (a, ctx) => {
-      const rec = await notes.add(ctx.home, {
+      const rec = await notes.add(scoped(ctx), {
         text: a.text,
         trigger: a.trigger,
         ttl: a.ttl,
@@ -169,7 +176,7 @@ const WRITE_RULES = new Map([
     need: ['text', 'due'],
     hint: 'plan add 要 text 与 due（2026-11-20 09:00 / 明天 9:00 / 3d 都行）',
     run: async (a, ctx) => {
-      const rec = await plans.add(ctx.home, {
+      const rec = await plans.add(scoped(ctx), {
         text: a.text,
         due: a.due,
         now: ctx.now,
@@ -182,7 +189,7 @@ const WRITE_RULES = new Map([
     need: ['line'],
     hint: 'self append 要 line：往自我块追加一行（一行一个单位，别写成段落）',
     run: async (a, ctx) => {
-      await memory.appendSelf(ctx.home, oneLine(a.line).trim(), { now: ctx.now, dayStart: ctx.dayStart })
+      await memory.appendSelf(scoped(ctx), oneLine(a.line).trim(), { now: ctx.now, dayStart: ctx.dayStart })
       return '已追加到自我块'
     },
   }],
@@ -194,9 +201,8 @@ const LOOK_RULES = new Map([
     hint: '',
     // 处境屏 = mind 的快照 + view 的排版。这里只接线，一个数字都不算——
     // 算在这层，屏上错了没人查得到。旋钮照 §14.9 递下去（建议段由卡的 drive 定）。
-    run: (a, ctx) => renderScreen(situation(ctx.home, {
-      now: ctx.now,
-      knobs: knobsOf(ctx.home),
+    run: (a, ctx) => renderScreen(situation({
+      ...scoped(ctx), now: ctx.now, dayStart: ctx.dayStart, knobs: knobsOf(scoped(ctx)),
     })),
   }],
   ['event find', {
@@ -204,7 +210,7 @@ const LOOK_RULES = new Map([
     hint: 'event find 要 query：一句要找的字面内容（子串匹配）',
     run: (a, ctx) => {
       const needle = String(a.query).trim().toLowerCase()
-      const got = memory.events(ctx.home, {})
+      const got = memory.events(scoped(ctx), {})
       const hits = got.items.filter((rec) => typeof rec.text === 'string'
         && rec.text.toLowerCase().includes(needle))
       const kept = hits.slice(-SECTION_ITEMS_MAX)
@@ -221,7 +227,7 @@ const LOOK_RULES = new Map([
     need: ['id'],
     hint: 'memory show 要 id（记录 id，或槽位名：槽位有多条活记录时会报冲突）',
     run: (a, ctx) => {
-      const one = memory.show(String(a.id).trim(), { home: ctx.home, now: ctx.now })
+      const one = memory.show(String(a.id).trim(), scopedOpts(ctx))
       const rec = one.record
       if (rec === null) return `没找到「${String(a.id).trim()}」：要么 id/槽位打错了，要么它已经失效`
       const life = rec.to === null || rec.to === undefined ? '活' : `已失效（${stampOf(rec.to)} 被 ${rec.by}）`
@@ -268,6 +274,8 @@ export async function callTool(name, args, ctx = {}) {
 
   const where = {
     home: ctx.home,
+    owner: ctx.owner ?? null,
+    actor: ctx.actor ?? 'boss',
     now: Number.isFinite(ctx.now) ? ctx.now : undefined,
     env: ctx.env,
     tool: name,

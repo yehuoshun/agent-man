@@ -28,7 +28,7 @@ test.after(() => {
 
 // 假宿主：钩子、工具、检索三样服务都在，缺哪样由参数决定。
 // 返回的 state 里留着宿主侧的记录（谁挂了什么、注册了哪些工具、喊了哪些警告），供断言用。
-function fakeHost({ home, sessions = null, tools = true } = {}) {
+function fakeHost({ home, sessions = null, tools = true, env: extraEnv = {} } = {}) {
   const state = { applied: [], hooks: [], registered: [], warnings: [], effects: 0 }
   const ctx = {
     on(name, handler) {
@@ -40,7 +40,7 @@ function fakeHost({ home, sessions = null, tools = true } = {}) {
       return null
     },
   }
-  apply(ctx, { env: { AGENT_MAN_HOME: home }, warn: (line) => state.warnings.push(line) })
+  apply(ctx, { env: { AGENT_MAN_HOME: home, ...extraEnv }, warn: (line) => state.warnings.push(line) })
 
   // 模拟宿主开出一个会话：agent/created 的载荷里带 agent.ctx。
   // session 可选：给了就当真实会话的形状（surface.nodes + snapshotEvents()），
