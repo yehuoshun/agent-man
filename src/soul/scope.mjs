@@ -187,22 +187,26 @@ export function auditFile(home, owner, scope, ...parts) {
   return { owner, scope, path: scopePath(home, owner, scope, ...parts) }
 }
 
-// 全仓审计要看哪些主体：`soul/` 下每个目录就是一个灵魂，与 `state/soul.current` 无关。
-// boss 是文件级审计者（§17.1.4），审计的范围由文件系统摆了什么决定，不由"当前选了谁"决定
-// ——当前灵魂是读写绑定的缺省，不是读取授权（§17.2 末段）。
-export function auditOwners(input) {
+// 全仓审计要看哪些主体：`default` 一个（§17.8：根旧布局就是它的私有账），加上 `soul/` 下
+// 每个命名灵魂。与 `state/soul.current` 无关：boss 是文件级审计者（§17.1.4），审计范围由
+// 文件系统摆了什么决定，不由"当前选了谁"决定——当前灵魂是读写绑定的缺省，不是读取授权（§17.2 末段）。
+// `default` 排在最前且只出现一次：它是隐式的（没有 `soul/default` 目录也照样有私有账），
+// 若把它交给调用方各自去补，谁补谁就得负责去重，早晚有一处漏——重复一趟的后果是同一笔账
+// 在时间线上出现两次（id 都相同），读者会以为真的记了两遍。
+export function auditSubjects(input) {
   const { home } = contextOf(input)
   let entries = []
   try {
     entries = fs.readdirSync(path.join(home, 'soul'), { withFileTypes: true })
   } catch (e) {
-    if (e && e.code === 'ENOENT') return []
+    if (e && e.code === 'ENOENT') return ['default']
     throw e
   }
   // 码位序（用 < / > 比）：localeCompare 受 ICU 版本与语言环境影响，同一份目录换个机器、
   // 换个 locale 就可能排出两种次序，审计的先后不该由环境决定。
-  return entries.filter((one) => one.isDirectory()).map((one) => one.name)
+  const named = entries.filter((one) => one.isDirectory()).map((one) => one.name)
     .sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+  return ['default', ...named.filter((one) => one !== 'default')]
 }
 
 // 摘要账 / 开口账的分片清单：根旧布局 + 每个灵魂的私有分片，每片只列一次。
@@ -223,7 +227,7 @@ export function auditShards(input, kind) {
     if (fs.existsSync(path.join(scopePath(home, 'default', 'private'), name))) continue
     shards.push({ file: path.join(root, name), owner: 'default', scope: 'private', legacy: true })
   }
-  for (const owner of auditOwners(home)) {
+  for (const owner of auditSubjects(home)) {
     const own = scopePath(home, owner, 'private')
     for (const name of stateNames(own, kind)) {
       shards.push({ file: path.join(own, name), owner, scope: 'private', legacy: false })

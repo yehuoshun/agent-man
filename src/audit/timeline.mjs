@@ -4,7 +4,7 @@
 import { DEFAULT_WINDOW_DAYS, now as coreNow } from '../core/index.mjs'
 import * as intent from '../intent/index.mjs'
 import * as memory from '../memory/index.mjs'
-import { auditOwners, contextOf } from '../soul/index.mjs'
+import { auditSubjects, contextOf } from '../soul/index.mjs'
 // 天→毫秒只是单位换算，不是 §10 那种调参常数；30 天这个数只从 core 取。
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -80,12 +80,11 @@ export function timeline({ home, now, limit, all } = {}) {
   }
 }
 
-// 审计要读的主体：default 一个（§17.8：根旧布局就是它的私有账），加上 `soul/` 下每个命名
-// 灵魂。全仓口径不因"当前绑定了谁"而缩水，所以 ctx.owner 不参与这里；每个空间都带上算好的
-// now，五类读法才用同一个钟。
+// 审计要读的主体由 soul 门面给（`auditSubjects`）：default 在前、命名灵魂在后，且
+// `default` 只出现一次——去重不能留给每个审计命令各做一遍。全仓口径不因"当前绑定了谁"
+// 而缩水，所以 ctx.owner 不参与这里；每个空间都带上算好的 now，五类读法才用同一个钟。
 function spacesOf(dir, now) {
-  const owners = ['default', ...auditOwners(dir)]
-  return owners.map((owner) => ({ home: dir.home, owner, now }))
+  return auditSubjects(dir).map((owner) => ({ home: dir.home, owner, now }))
 }
 
 function byText(a, b) {

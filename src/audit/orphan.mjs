@@ -2,7 +2,7 @@
 // 判定住在 memory（只有它知道"哪条事件算存在"，见 design §4 的 evidence/ids）；这里只是
 // audit 的命名空间：CLI 问 audit 就能拿到，不必知道该去翻哪一层。
 import { orphan as memoryOrphan } from '../memory/index.mjs'
-import { auditOwners, contextOf } from '../soul/index.mjs'
+import { auditSubjects, contextOf } from '../soul/index.mjs'
 
 export function orphan({ home } = {}) {
   const dir = dataHome(home)
@@ -29,10 +29,10 @@ export function orphan({ home } = {}) {
   return { items, skipped }
 }
 
-// 审计要读的主体：default 一个（§17.8：根旧布局就是它的私有账），加上 `soul/` 下每个命名
-// 灵魂。当前 owner 不参与——全仓审计不因"当前绑定了谁"而缩小范围。
+// 审计要读的主体由 soul 门面给（`auditSubjects`）：default 在前、命名灵魂在后，且只出现一次。
+// 当前 owner 不参与——全仓审计不因"当前绑定了谁"而缩小范围。
 function spacesOf(dir) {
-  return ['default', ...auditOwners(dir)].map((owner) => ({ home: dir.home, owner }))
+  return auditSubjects(dir).map((owner) => ({ home: dir.home, owner }))
 }
 
 function dataHome(home) {

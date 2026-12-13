@@ -11,7 +11,7 @@ import { DEFAULT_WINDOW_DAYS, RULE_LIMIT, SELF_MAX, cost } from '../src/core/ind
 import { notes, plans } from '../src/intent/index.mjs'
 import { add as addMemory, eventAdd, markSeen, revise } from '../src/memory/index.mjs'
 import { appendJsonl, claim, ensure, eventsFile, stateFile } from '../src/store/index.mjs'
-import { privateDataFile, stateDataFile } from '../src/soul/index.mjs'
+import { auditSubjects, privateDataFile, stateDataFile } from '../src/soul/index.mjs'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
@@ -666,5 +666,36 @@ test('审计跨灵魂：命名灵魂缺证据的结论也得报出来，并说�
     assert.equal(got.items[0].owner, 'alice')
     assert.equal(got.items[0].scope, 'private')
     assert.deepEqual(got.items[0].missing, ['e-ghost'])
+  })
+})
+
+test('default 有自己的私有分片时，审计里的 default 也只算一次，不重复报同一笔账', async () => {
+  await inHome(async (home) => {
+    const space = { home, owner: 'default', now: NOW }
+    await eventAdd({ text: '默认灵魂的事', at: NOW, imp: 1, src: { origin: 'user' } }, space)
+    // 这一笔真落进了 soul/default/private（否则下面那趟根本没有第二个 default 可撞）。
+    assert.ok(fs.existsSync(path.join(home, 'soul', 'default', 'private', 'events')))
+    assert.deepEqual(auditSubjects(home), ['default'])
+    // 根旧布局为空、default 的分片存在：读新文件、不回头拼根文件（§17.8），更不许读两趟。
+    const got = timeline({ home, now: NOW })
+    assert.equal(got.total, 1)
+    assert.deepEqual(got.items.map((one) => `${one.owner}:${one.text}`), ['default:默认灵魂的事'])
+  })
+})
+
+test('审计主体清单：default 排在最前，命名灵魂按码位序跟在后面，default 不重复', async () => {
+  await inHome(async (home) => {
+    for (const owner of ['bob', 'alice']) {
+      await eventAdd({ text: `${owner} 的事`, at: NOW, imp: 1, src: { origin: 'user' } },
+        { home, owner, now: NOW })
+    }
+    assert.deepEqual(auditSubjects(home), ['default', 'alice', 'bob'])
+    // 空数据目录也照样有 default：它没有目录，但账可以读（根旧布局，§17.8）。
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-man-'))
+    try {
+      assert.deepEqual(auditSubjects(empty), ['default'])
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true })
+    }
   })
 })
