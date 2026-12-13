@@ -1,4 +1,4 @@
-// 欠账：还没巩固 / 还没反思的量，加上两条水位（上次巩固、上次开口）。
+﻿// 欠账：还没巩固 / 还没反思的量，加上两条水位（上次巩固、上次开口）。
 // 这些数住在状态文件的那一格（design §4），程序写、人只读。四条写入口都是先读后写：
 // 读不懂就拒写——把别人的键（峰迹、冷却记录）整片覆盖掉，比丢一个数糟得多。
 import fs from 'node:fs'
@@ -95,7 +95,7 @@ export async function bump(homeDir, input = {}) {
   }
   // lastAt 是"上次巩固"，bump 只往下加账，不动它；没有就不写这一格。
   if (before.lastAt !== null) debt.lastAt = before.lastAt
-  ensure(contextOf(homeDir).home)
+  ensure(contextOf(homeDir))
   const saved = await save(homeDir, meta, { debt })
   return { at, debt: { ...debt, lastAt: before.lastAt }, ...saved }
 }
@@ -104,7 +104,7 @@ export async function bump(homeDir, input = {}) {
 export async function settle(homeDir, input = {}) {
   const at = Number.isFinite(input.at) ? input.at : now()
   const meta = readMeta(homeDir)
-  ensure(contextOf(homeDir).home)
+  ensure(contextOf(homeDir))
   const debt = { unconsolidated: 0, unreflected: 0, lastAt: at }
   const saved = await save(homeDir, meta, { debt })
   return { at, debt, ...saved }
@@ -122,7 +122,7 @@ export async function markSaid(homeDir, input = {}) {
   const at = Number.isFinite(input) ? input : input.at
   if (!Number.isFinite(at)) throw new TypeError('markSaid 要给时刻（epoch ms）：时间只解释一次')
   const meta = readMeta(homeDir)
-  ensure(contextOf(homeDir).home)
+  ensure(contextOf(homeDir))
   const saved = await save(homeDir, meta, { lastCueAt: at })
   return { at, ...saved }
 }

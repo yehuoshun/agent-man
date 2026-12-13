@@ -1,4 +1,4 @@
-// 开口门：此刻要不要说话。只判不说——不调模型、不生成台词；
+﻿// 开口门：此刻要不要说话。只判不说——不调模型、不生成台词；
 // 该说什么由宿主决定，这里只回一个判决与一句给人看的理由（design §7 的 gate 只有 judge）。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -117,7 +117,7 @@ export function record(homeDir, verdict) {
   }
   const at = Number.isFinite(verdict.at) ? verdict.at : now()
   const mood = verdict.affect ?? affectOf(homeDir, at)
-  ensure(contextOf(homeDir).home)
+  ensure(contextOf(homeDir))
   const line = {
     at,
     said: verdict.say,

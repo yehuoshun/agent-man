@@ -1,4 +1,4 @@
-import path from 'node:path'
+﻿import path from 'node:path'
 import fs from 'node:fs'
 
 import { RULE_LIMIT, RULE_MAX, cost } from '../core/index.mjs'
@@ -108,7 +108,7 @@ export async function addRule(home, opts = {}) {
     )
   }
 
-  ensure(dir)
+  ensure(home)
   const id = await claim(dir, 'r', at, { dayStart: input.dayStart ?? 0 })
   const record = assertRule({ id, at, text, why, supersedes: wanted, seen: 0 })
   // 写入还是那条唯一的路（open → write → fsync → 读回自己那行）：规矩也不能例外。
@@ -181,7 +181,7 @@ export function markRulesSeen(home, opts = {}) {
       seen: rec.seen + 1,
     }
     try {
-      ensure(dir)
+      ensure(home)
       const file = rulesFile(home, { write: true })
       fs.mkdirSync(path.dirname(file), { recursive: true })
       appendJsonl(file, copy)

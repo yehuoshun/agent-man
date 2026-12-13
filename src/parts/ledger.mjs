@@ -1,9 +1,9 @@
-// 零件冷却账本（design §8）：连续失败到上限就冷却到下一次会话，账记在 `state/` 下那份水位文件的
+﻿// 零件冷却账本（design §8）：连续失败到上限就冷却到下一次会话，账记在 `state/` 下那份水位文件的
 // `parts` 键里（形状见 design §4，doctor 按那个形状体检）。
 // 这里只管"账怎么记、怎么读"，sense 只认 get / mark / reset 三个函数——所以冷却逻辑
 // 可以拿假账本测，不必每跑一次测试就往真 home 里写文件。
 import { PART_COOLDOWN, PART_FAIL_LIMIT } from '../core/index.mjs'
-import { ensure, metaFile, readJson, writeAtomic } from '../store/index.mjs'
+import { ensureState, metaFile, readJson, writeAtomic } from '../store/index.mjs'
 
 // 连续失败计数。攒到上限就冷却：`until` 写成"最后那次失败 + PART_COOLDOWN"，记 `at` 是为了
 // 让这份账过一遍 JSON 还认得出来（JSON 没有 Infinity，写下去就变成 null）。
@@ -62,7 +62,7 @@ async function put(homeDir, name, entry) {
   if (!homeDir) return
   const doc = readDoc(homeDir)
   const parts = { ...partsOf(doc), [name]: entry }
-  ensure(homeDir)
+  ensureState(homeDir)
   await writeAtomic(metaFile(homeDir), `${JSON.stringify({ ...doc, parts }, null, 2)}\n`)
 }
 
@@ -95,7 +95,7 @@ export function openLedger(homeDir) {
         return Number.isFinite(one?.fail) && one.fail === 0 && one.until === null
       })
       if (clean) return null
-      ensure(homeDir)
+      ensureState(homeDir)
       const doc = readDoc(homeDir)
       await writeAtomic(metaFile(homeDir), `${JSON.stringify({ ...doc, parts: {} }, null, 2)}\n`)
       return null

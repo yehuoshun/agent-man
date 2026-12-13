@@ -1,4 +1,4 @@
-// stim 管刺激的封闭表与记账（design §14.7 / §14.10 / §14.11）：调用方只传 kind，不许传权重。
+﻿// stim 管刺激的封闭表与记账（design §14.7 / §14.10 / §14.11）：调用方只传 kind，不许传权重。
 // 日志只追加，一条刺激一条行；当前数值不写进来——账本记的是"发生了什么"，不是"现在多少"。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -92,7 +92,7 @@ function countedIn(homeDir, kind, at) {
 
 // 写一条 op：ensure 只在这里调——读命令一行都不该写盘（design §5 末尾）。
 export function appendOp(homeDir, rec) {
-  ensure(contextOf(homeDir).home)
+  ensure(contextOf(homeDir))
   const file = affectDataFile(homeDir, rec.at)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   return appendJsonl(file, rec)

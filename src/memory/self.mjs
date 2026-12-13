@@ -1,4 +1,4 @@
-import fs from 'node:fs'
+﻿import fs from 'node:fs'
 import path from 'node:path'
 
 import { SELF_MAX, cost, dayKey } from '../core/index.mjs'
@@ -63,7 +63,7 @@ export async function setSelf(home, text, opts = {}) {
   const dir = selfHome(home)
   const body = normalize(text, 'setSelf')
   const used = budgetOf(body, 'setSelf')
-  ensure(dir)
+  ensure(home)
   const target = selfFile(home, { write: true })
   fs.mkdirSync(path.dirname(target), { recursive: true })
   const before = readSelf(home)
@@ -95,7 +95,7 @@ export async function appendSelf(home, text, opts = {}) {
   // body 自带末尾换行，所以空文件时直接就是整份；非空时只补一个空行分隔，不再多补一个尾换行。
   const next = before.text.trim() === '' ? block : `${before.text.replace(/\n+$/, '')}\n\n${block}`
   const used = budgetOf(next, 'appendSelf')
-  ensure(dir)
+  ensure(home)
   const target = selfFile(home, { write: true })
   fs.mkdirSync(path.dirname(target), { recursive: true })
   await writeAtomic(target, next)

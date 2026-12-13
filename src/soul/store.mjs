@@ -1,11 +1,11 @@
-// 灵魂的目录与当前指针（design §13）：一个灵魂一个目录，`use` 只换 state/soul.current 一个文件。
+﻿// 灵魂的目录与当前指针（design §13）：一个灵魂一个目录，`use` 只换 state/soul.current 一个文件。
 // 这一层只碰 soul/ 与 state/ —— memory.jsonl、events/、self.md、affect 日志一个字节都不动，
 // "记忆共用、人设不共用"就是靠这条边界撑住的（换卡前后 hash 比对用例锁着）。
 import fs from 'node:fs'
 import path from 'node:path'
 
 import { now as coreNow } from '../core/index.mjs'
-import { ensure, readJson, writeAtomic } from '../store/index.mjs'
+import { ensureState, readJson, writeAtomic } from '../store/index.mjs'
 
 // 名字上限不是 §10 的常数（那张表里没有这一条），是路径安全与"ls 一行读得下"的下限。
 const NAME_MAX = 32
@@ -71,7 +71,7 @@ export async function use(home, name, opts = {}) {
   const rec = { name: wanted, at: atOf(opts), by: byOf(opts) }
   // ensure 只补 state/ 与 schema.json 这层"写了才初始化"的骨架；
   // 记忆、事件、自我块、情绪日志都不在它管的范围里（design §13 切换语义）。
-  ensure(homeDir)
+  ensureState(homeDir)
   await writeAtomic(path.join(homeDir, 'state', POINTER), `${JSON.stringify(rec)}\n`)
   return rec
 }

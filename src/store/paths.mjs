@@ -21,8 +21,22 @@ export function home(env) {
 // 只在会写盘的路径上调（design §3 今天定下的：写入才初始化，doctor 只读）。
 // schema.json 用 wx 建：已存在就当初始化过了，绝不覆盖——那里面以后可能要放迁移信息，
 // 而且 ensure 会在每次写之前被调用，覆盖写等于每次写都摸一遍元数据。
-export function ensure(homeDir) {
-  fs.mkdirSync(path.join(homeDir, 'events'), { recursive: true })
+// 根 `events/` 属于旧版 default 的存储，只有写旧布局（ctx 里没有 owner）时才建：
+// 命名灵魂写自己的私有目录时顺手把根 events/ 建空，doctor 会当成"还留着旧布局"——
+// 那等于一次写入伪造了旧数据现场。调用方传 ctx（带 owner）还是裸 home，决定走哪一边。
+export function ensure(target) {
+  const homeDir = targetHome(target)
+  if (targetOwner(target) === null) fs.mkdirSync(path.join(homeDir, 'events'), { recursive: true })
+  return initState(homeDir)
+}
+
+// 全局状态（state/meta.json、state/ids、soul 指针、parts 账）不属于任何灵魂，
+// 这些写入不该把根 events/ 建出来——它们跟旧数据布局一点关系都没有。
+export function ensureState(target) {
+  return initState(targetHome(target))
+}
+
+function initState(homeDir) {
   fs.mkdirSync(path.join(homeDir, 'state', 'ids'), { recursive: true })
   const schema = path.join(homeDir, 'schema.json')
   try {
@@ -31,6 +45,26 @@ export function ensure(homeDir) {
     if (!e || e.code !== 'EEXIST') throw e
   }
   return homeDir
+}
+
+// 这里不 import soul/scope 的 contextOf：store 在依赖链最底下，反向 import 就是循环。
+function targetHome(target) {
+  if (typeof target === 'string') {
+    if (target.trim() === '') throw new TypeError('数据目录 home 不能为空')
+    return target
+  }
+  if (target && typeof target === 'object' && !Array.isArray(target) && typeof target.home === 'string') {
+    if (target.home.trim() === '') throw new TypeError('运行上下文需要非空 home')
+    return target.home
+  }
+  throw new TypeError('ensure 要给数据目录字符串，或带 home 的运行上下文')
+}
+
+// 裸 home / 旧 { home } 一律当旧布局；显式 owner: null 才是"明确不绑定灵魂"（design §17.8 的 default）。
+function targetOwner(target) {
+  if (!target || typeof target !== 'object' || Array.isArray(target)) return null
+  if (!Object.prototype.hasOwnProperty.call(target, 'owner')) return null
+  return target.owner ?? null
 }
 
 // 形参叫 homeDir 不叫 design 表里的 home：同目录还有个 home()，遮住它迟早写错。

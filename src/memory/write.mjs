@@ -1,4 +1,4 @@
-import { EVENTS_MAX, cost } from '../core/index.mjs'
+﻿import { EVENTS_MAX, cost } from '../core/index.mjs'
 import { appendJsonl, claim, ensure, validate } from '../store/index.mjs'
 import { privateDataFile } from '../soul/index.mjs'
 import fs from 'node:fs'
@@ -76,7 +76,7 @@ export async function add(entry, ctx = {}) {
   const inherited = live.length > 0 ? Math.min(...live.map((rec) => rec.from)) : null
   const from = inherited ?? wantedFrom ?? evidence.from ?? at
 
-  ensure(home)
+  ensure(ctx)
   const id = await claim(home, 'm', at, dayOpts(ctx))
   const record = assertRecord(makeRecord({ id, at, key, fact, imp, from, evidence, seen: 0 }))
 
@@ -123,7 +123,7 @@ export async function revise(id, patch, ctx = {}) {
   const imp = 'imp' in input ? checkImp(input.imp) : current.imp
 
   const at = nextAt(state.records, current.key, base)
-  ensure(home)
+  ensure(ctx)
   const nextId = await claim(home, 'm', at, dayOpts(ctx))
   const record = assertRecord({
     id: nextId,
@@ -231,7 +231,7 @@ export async function eventAdd(input, ctx = {}) {
   }
 
   const at = timeOf(given.at, base, 'at') ?? base
-  ensure(home)
+  ensure(ctx)
   const id = await claim(home, 'e', at, dayOpts(ctx))
   const record = {
     id,

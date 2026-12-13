@@ -1,4 +1,4 @@
-// 落账（design §4）：每跑一次巩固，账本上多一行。
+﻿// 落账（design §4）：每跑一次巩固，账本上多一行。
 // 账本是"我当时到底说了什么"的唯一证据——没有它，"你昨天为什么没提那条"
 // 就只能靠模型自己回忆，而那正是这个项目要修的病。
 //
@@ -36,7 +36,7 @@ export function record(opts = {}) {
     throw new Error(`账本这一行不合法：${check.errors.join('；')}`)
   }
   // 第一次写盘才建目录（design §3：写入才初始化）；目录不在时 appendJsonl 会 ENOENT。
-  ensure(dir.home)
+  ensure(dir)
   const file = stateDataFile(ctx, 'trace', at)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   appendJsonl(file, line)
