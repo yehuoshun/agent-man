@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs'
+import fs from 'node:fs'
 import path from 'node:path'
 
 import * as affect from '../affect/index.mjs'
@@ -160,7 +160,7 @@ export function doctor(ctx) {
   // 是唯一一条"给了开关却当没给"的命令。
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man doctor [--json]')
-  const dir = homeOf(ctx)
+  const dir = homeOf(ctx)  // 全仓：doctor 扫整个数据目录，不按灵魂切
   const result = audit.doctor({ home: dir, ctx })
   const bad = result.checks.filter((one) => !one.ok).length
 
@@ -352,6 +352,9 @@ function homeOf(ctx) {
   return home(ctx.env)
 }
 
+// 领域门面的统一入参：一次普通读写恰好绑定一个 owner（design §17.1）。
+// 全仓视角的命令（doctor / audit / soul 卡操作 / 零件账本）仍然传 homeOf(ctx)——那是"整个数据目录"，
+// 不是某个灵魂的视图；把它们也塞进 owner 只会让审计漏看别人的文件。
 function domainOf(ctx) {
   return { home: homeOf(ctx), owner: ctx.owner ?? null, actor: ctx.actor ?? 'boss' }
 }
@@ -381,7 +384,7 @@ function noisy(ctx, count, what = '记录') {
 // 配置只从 core/config 的 load() 拿，且只在真要用的命令里读：坏配置当场退 2，
 // 不悄悄退回默认值继续跑（design §15）。
 function cfgOf(ctx) {
-  const dir = homeOf(ctx)
+  const dir = homeOf(ctx)  // 全仓：配置按数据目录读一次，与是谁无关
   return config.load({ env: ctx.env, homeDir: dir, now: ctx.now, warn: (one) => ctx.err(`! ${one}\n`) })
 }
 
@@ -508,7 +511,7 @@ async function runtimeIntent(ctx) {
   if ((action === 'kill' || action === 'resume') && where.actor !== 'boss') {
     throw new Error(`${action} 只能由 boss 执行；普通灵魂用 runtime intent <pause|stop> --why "<理由>"`)
   }
-  const got = await fn(homeOf(ctx), {
+  const got = await fn(domainOf(ctx), {
     soul: where.owner, intent: action === 'kill' || action === 'resume' ? undefined : action,
     why: arg(flags, 'why'), by: where.actor, at,
   })
@@ -573,7 +576,7 @@ async function eventAdd(ctx) {
     throw new Error('用法：agent-man event add "<发生了什么>" [--imp 0-3] [--cue 她,加班] ' +
       '[--src user|tool:名字|self]')
   }
-  const dir = homeOf(ctx)
+  const dir = domainOf(ctx)
   const entry = {
     text,
     imp: impOf(arg(flags, 'imp')),
@@ -586,8 +589,8 @@ async function eventAdd(ctx) {
   if (inPartCall(ctx) && entry.src.origin !== 'tool') {
     throw new Error('零件只能写情景层（event add --src tool:<名字>）：记情景要署上零件自己的名字')
   }
-  const got = await memory.eventAdd(entry, { home: dir, now: ctx.now, dayStart: cfgOf(ctx).clock.dayStart })
-if (on(flags, 'json')) jsonOut(ctx, got)
+  const got = await memory.eventAdd(entry, { ...dir, now: ctx.now, dayStart: cfgOf(ctx).clock.dayStart })
+  if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     const cues = entry.cues.length > 0 ? `，cue ${entry.cues.join('、')}` : ''
     ctx.out(`已记下 ${got.id}（imp ${entry.imp}${cues}）\n`)
@@ -617,7 +620,7 @@ function eventsOf(ctx, flags, query) {
   const all = on(flags, 'all')
   const since = bound(ctx, arg(flags, 'since'), 'since')
   const from = since ?? (all ? undefined : ctx.now - DEFAULT_WINDOW_DAYS * DAY_MS)
-  const got = memory.events(homeOf(ctx), { from, to: bound(ctx, arg(flags, 'until'), 'until') })
+  const got = memory.events(domainOf(ctx), { from, to: bound(ctx, arg(flags, 'until'), 'until') })
   // 新的事先说；同一毫秒保留文件里的先后（不另编序号）。
   let items = got.items.slice().reverse()
   if (query) {
@@ -683,7 +686,7 @@ async function memoryAdd(ctx) {
     imp: impOf(arg(flags, 'imp')),
     evidence: evidenceOf(arg(flags, 'from')),
     at: instant(ctx, arg(flags, 'at'), 'at') ?? ctx.now,
-  }, { home: homeOf(ctx), now: ctx.now, dayStart: cfgOf(ctx).clock.dayStart })
+  }, { ...domainOf(ctx), now: ctx.now, dayStart: cfgOf(ctx).clock.dayStart })
 
   if (on(flags, 'json')) jsonOut(ctx, got)
   else if (got.status === 'same') ctx.out(`没变：${got.id} 已经是这条（同槽位同 imp）\n`)
@@ -722,7 +725,7 @@ function memoryLs(ctx) {
     since: bound(ctx, arg(flags, 'since'), 'since'),
     until: bound(ctx, arg(flags, 'until'), 'until'),
     key: arg(flags, 'key'),
-  }, { home: homeOf(ctx), now: ctx.now })
+  }, { ...domainOf(ctx), now: ctx.now })
   return sayMemory(ctx, flags, got)
 }
 
@@ -739,7 +742,7 @@ function memoryFind(ctx) {
     since: bound(ctx, arg(flags, 'since'), 'since'),
     until: bound(ctx, arg(flags, 'until'), 'until'),
     key: arg(flags, 'key'),
-  }, { home: homeOf(ctx), now: ctx.now })
+  }, { ...domainOf(ctx), now: ctx.now })
   return sayMemory(ctx, flags, got)
 }
 
@@ -762,7 +765,7 @@ function memoryShow(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const wanted = words.join(' ').trim()
   if (!wanted) throw new Error('用法：agent-man memory show <id|槽位>')
-  const got = memory.show(wanted, { home: homeOf(ctx), now: ctx.now })
+  const got = memory.show(wanted, { ...domainOf(ctx), now: ctx.now })
   if (!got.record) {
     // 查不到就是查不到：两种输出同一个退出码（§6 查不到退 1）。
     // --json 以前在判空之前就 return 0，脚本据此以为拿到了结论。
@@ -803,7 +806,7 @@ async function memoryRevise(ctx) {
   const patch = { fact }
   if (arg(flags, 'imp') !== undefined) patch.imp = impOf(arg(flags, 'imp'))
   const got = await memory.revise(id, patch, {
-    home: homeOf(ctx),
+    ...domainOf(ctx),
     now: ctx.now,
     dayStart: cfgOf(ctx).clock.dayStart,
   })
@@ -834,7 +837,7 @@ async function noteAdd(ctx) {
       '缺了它只会静静躺着不出现（写法：--trigger "下次她提加班的时候"）',
     )
   }
-  const one = await intent.notes.add(homeOf(ctx), {
+  const one = await intent.notes.add(domainOf(ctx), {
     text,
     trigger,
     ttl: arg(flags, 'ttl'),
@@ -849,7 +852,7 @@ async function noteAdd(ctx) {
 function noteLs(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man note ls')
-  const got = intent.notes.list(homeOf(ctx), { now: ctx.now })
+  const got = intent.notes.list(domainOf(ctx), { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     ctx.out(`${rowsOf(ctx, got.items, 'note', (one, c) => ({
@@ -870,7 +873,7 @@ function noteTake(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man note take <id>')
-  const one = intent.notes.take(homeOf(ctx), id, { now: ctx.now })
+  const one = intent.notes.take(domainOf(ctx), id, { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, one)
   else {
     ctx.out(`已递出 ${record({ id: one.id, when: rel(one.at, ctx.now), text: one.text,
@@ -885,7 +888,7 @@ function noteDrop(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man note drop <id>')
-  const one = intent.notes.drop(homeOf(ctx), id, { now: ctx.now })
+  const one = intent.notes.drop(domainOf(ctx), id, { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, one)
   else {
     ctx.out(`已丢掉 ${record({ id: one.id, when: rel(one.at, ctx.now), text: one.text,
@@ -901,7 +904,7 @@ async function planAdd(ctx) {
   if (!text) throw new Error('用法：agent-man plan add "<要做的事>" --at "<什么时候>"')
   const due = instant(ctx, arg(flags, 'at'), 'at')
   if (due === undefined) throw new Error('plan add 要给 --at：什么时候到期（plan add "体检" --at 明天 9:00）')
-  const one = await intent.plans.add(homeOf(ctx), {
+  const one = await intent.plans.add(domainOf(ctx), {
     text,
     due,
     at: ctx.now,
@@ -915,7 +918,7 @@ async function planAdd(ctx) {
 function planLs(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man plan ls')
-  const got = intent.plans.list(homeOf(ctx), { now: ctx.now })
+  const got = intent.plans.list(domainOf(ctx), { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     ctx.out(`${rowsOf(ctx, got.items, 'plan', (one, c) => ({
@@ -935,7 +938,7 @@ function planDone(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man plan done <id>')
-  const one = intent.plans.done(homeOf(ctx), id, { now: ctx.now })
+  const one = intent.plans.done(domainOf(ctx), id, { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, one)
   else ctx.out(`已打勾 ${record({ id: one.id, when: rel(one.due, ctx.now), text: one.text }, 'plan')}\n`)
   return 0
@@ -946,7 +949,7 @@ function planDrop(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man plan drop <id>')
-  const one = intent.plans.drop(homeOf(ctx), id, { now: ctx.now })
+  const one = intent.plans.drop(domainOf(ctx), id, { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, one)
   else ctx.out(`已丢掉 ${record({ id: one.id, when: rel(one.due, ctx.now), text: one.text }, 'plan')}\n`)
   return 0
@@ -965,7 +968,7 @@ async function ruleAdd(ctx) {
   if (!text) {
     throw new Error('用法：agent-man rule add "<规矩>" --why "<为什么>" [--supersedes r-…]')
   }
-  const got = await memory.addRule(homeOf(ctx), {
+  const got = await memory.addRule(domainOf(ctx), {
     text,
     why: arg(flags, 'why'),
     supersedes: idsOf(arg(flags, 'supersedes')),
@@ -986,7 +989,7 @@ async function ruleAdd(ctx) {
 function ruleLs(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['all', 'json'] })
   noWords(words, 'agent-man rule ls [--all] [--json]')
-  const got = memory.listRules(homeOf(ctx), { all: on(flags, 'all'), now: ctx.now })
+  const got = memory.listRules(domainOf(ctx), { all: on(flags, 'all'), now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     ctx.out(`${rowsOf(ctx, got.items, 'rule', (one, c) => ({
@@ -1007,7 +1010,7 @@ function ruleLs(ctx) {
 function selfShow(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man self show [--json]（裸 self 等同此命令）')
-  const got = memory.readSelf(homeOf(ctx))
+  const got = memory.readSelf(domainOf(ctx))
   if (on(flags, 'json')) jsonOut(ctx, got)
   else if (got.text.trim() === '') {
     ctx.out('（还没写过自我块：agent-man self append "<一句话>" 记下此刻，self set "<整份>" 整份覆盖）\n')
@@ -1024,7 +1027,7 @@ async function selfSet(ctx) {
   }
   const text = words.join(' ').trim()
   if (!text) throw new Error('用法：agent-man self set "<整份文本>"（整份覆盖，旧文本不保留）')
-  const got = await memory.setSelf(homeOf(ctx), text, { now: ctx.now })
+  const got = await memory.setSelf(domainOf(ctx), text, { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else ctx.out(`已覆盖自我块（${tenth(got.cost)}/${got.limit} cost，原来 ${tenth(got.was)}）\n`)
   return 0
@@ -1036,7 +1039,7 @@ async function selfAppend(ctx) {
   const text = words.join(' ').trim()
   if (!text) throw new Error('用法：agent-man self append "<一段话>"（段首自动补今天的日期）')
   const when = { now: ctx.now, dayStart: cfgOf(ctx).clock.dayStart }
-  const got = await memory.appendSelf(homeOf(ctx), text, when)
+  const got = await memory.appendSelf(domainOf(ctx), text, when)
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     const head = got.header ? `（新起 ${got.header.replace(/^## /, '')} 这一段）` : '（接在今天这段后面）'
@@ -1072,7 +1075,7 @@ async function senseParts(ctx, cfg, budget) {
     timeoutMax: cfg.parts.timeoutMax,
     stdoutMax: cfg.parts.stdoutMax,
     failLimit: cfg.parts.failLimit,
-    ledger: parts.openLedger(homeOf(ctx)),
+    ledger: parts.openLedger(homeOf(ctx)),  // 全仓：零件账本是数据目录级，不分灵魂
     now: ctx.now,
   })
 }
@@ -1089,8 +1092,8 @@ async function contextShow(ctx) {
   const got = await senseParts(ctx, cfg, cfg.inject.situation)
   // 灵魂卡的三个旋钮也递下去（§14.9）：建议段出不出、什么时候出，由卡的 drive 定，
   // 不是由命令行这层猜。warm / sharp 只改措辞，situation 不看它们。
-  const home = homeOf(ctx)
-  const scene = mind.situation(home, { now: ctx.now, parts: got, knobs: soulCards.knobsOf(home) })
+  const where = domainOf(ctx)
+  const scene = mind.situation(where, { now: ctx.now, parts: got, knobs: soulCards.knobsOf(where.home) })
   if (on(flags, 'json')) jsonOut(ctx, scene)
   else ctx.out(`${renderScreen(scene)}\n`)
   // 零件自己的坏消息由这一层说清：哪个没答上来、哪个被挤掉——
@@ -1124,7 +1127,7 @@ async function contextCue(ctx) {
     bools: ['json', 'peek'],
   })
   noWords(words, 'agent-man context cue [--min-gap 6h] [--peek] [--why "<理由>"] [--json]')
-  const dir = homeOf(ctx)
+  const dir = domainOf(ctx)
   const said = arg(flags, 'why')
   const verdict = mind.gate.judge(dir, {
     now: ctx.now,
@@ -1163,7 +1166,7 @@ async function contextDigest(ctx) {
     throw new Error('--due 这一版还没接：digest.build 现在每次都算全部候选，不收到期过滤')
   }
   const got = await digest.run({
-    home: homeOf(ctx),
+    home: domainOf(ctx),
     now: ctx.now,
     budget: arg(flags, 'budget') === undefined ? undefined : numberOr(arg(flags, 'budget'), 'budget'),
     out: arg(flags, 'out'),
@@ -1215,7 +1218,7 @@ async function contextSense(ctx) {
 function auditTrace(ctx) {
   const { words, flags } = split(ctx.rest, { names: ['limit'], bools: ['json'] })
   noWords(words, 'agent-man audit trace [--limit N]')
-  const got = audit.trace({ home: homeOf(ctx), now: ctx.now, limit: limitOf(flags) })
+  const got = audit.trace({ home: homeOf(ctx), now: ctx.now, limit: limitOf(flags) })  // 全仓：boss 文件审计
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     for (const one of got.items) {
@@ -1244,7 +1247,7 @@ function auditTimeline(ctx) {
   })
   noWords(words, 'agent-man audit timeline [--limit N] [--all]')
   const got = audit.timeline({
-    home: homeOf(ctx),
+    home: homeOf(ctx),  // 全仓：时间线是全数据目录的账
     now: ctx.now,
     limit: limitOf(flags),
     all: on(flags, 'all'),
@@ -1268,7 +1271,7 @@ function auditTimeline(ctx) {
 function auditOrphan(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man audit orphan')
-  const got = audit.orphan({ home: homeOf(ctx) })
+  const got = audit.orphan({ home: homeOf(ctx) })  // 全仓：孤儿扫描不分灵魂
   if (on(flags, 'json')) jsonOut(ctx, got)
   else if (got.items.length === 0) ctx.out('ok 没有孤立结论：每条结论的证据都还在\n')
   else {
@@ -1340,7 +1343,7 @@ function withMood(head, line) {
 function affectShow(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json', 'no-mood'] })
   noWords(words, 'agent-man affect show [--json] [--no-mood]')
-  const snapshot = affect.snapshot(homeOf(ctx), { now: ctx.now })
+  const snapshot = affect.snapshot(domainOf(ctx), { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, snapshot)
   else {
     const line = affectLine(snapshot, moodVisible(ctx, flags))
@@ -1359,7 +1362,7 @@ async function affectSet(ctx) {
   if (label === undefined || value === undefined || words.length > 2) {
     throw new Error('用法：agent-man affect set <愉悦|精力|信任|尊重> <数值> --why "<为什么>" [--for 2h]')
   }
-  const got = await affect.set(homeOf(ctx), {
+  const got = await affect.set(domainOf(ctx), {
     axis: axisOf(label),
     value: Number(value),
     why: arg(flags, 'why'),
@@ -1382,7 +1385,7 @@ async function affectSet(ctx) {
 async function affectClear(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man affect clear')
-  const got = await affect.clear(homeOf(ctx), { at: ctx.now })
+  const got = await affect.clear(domainOf(ctx), { at: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else {
     ctx.out(withMood('已撤掉手动覆盖', affectLine(got.snapshot, moodVisible(ctx, flags))))
@@ -1395,7 +1398,7 @@ async function affectClear(ctx) {
 function affectWhy(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json', 'no-mood'] })
   noWords(words, 'agent-man affect why [--json] [--no-mood]')
-  const snapshot = affect.snapshot(homeOf(ctx), { now: ctx.now })
+  const snapshot = affect.snapshot(domainOf(ctx), { now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, snapshot)
   else {
     const line = affectLine(snapshot, moodVisible(ctx, flags))
@@ -1421,7 +1424,7 @@ async function affectStim(ctx) {
     // 权重由 kind 定（§14.7）：收下 --imp 却不改权重，等于让人以为调过了。
     throw new Error('刺激的权重由 kind 定，--imp 不收（见 design §14.7）')
   }
-  const got = await affect.stim(homeOf(ctx), {
+  const got = await affect.stim(domainOf(ctx), {
     kind,
     why: arg(flags, 'why'),
     neg: on(flags, 'neg'),
