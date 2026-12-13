@@ -1,12 +1,12 @@
 // stim 管刺激的封闭表与记账（design §14.7 / §14.10 / §14.11）：调用方只传 kind，不许传权重。
 // 日志只追加，一条刺激一条行；当前数值不写进来——账本记的是"发生了什么"，不是"现在多少"。
-import fs from 'node:fs'
 import path from 'node:path'
 
 import {
   AFFECT_BIAS_IMP, AFFECT_NEG_WEIGHT, AFFECT_STIM_PER_HOUR, AFFECT_WEIGHTS, now,
 } from '../core/index.mjs'
-import { appendJsonl, ensure, readJsonl, stateFile } from '../store/index.mjs'
+import { appendJsonl, ensure, readJsonl } from '../store/index.mjs'
+import { affectDataFile, affectDataShards, contextOf } from '../soul/index.mjs'
 import { AXIS_NAMES } from './decay.mjs'
 
 const KIND = 'affect'
@@ -91,8 +91,8 @@ function countedIn(homeDir, kind, at) {
 
 // 写一条 op：ensure 只在这里调——读命令一行都不该写盘（design §5 末尾）。
 export function appendOp(homeDir, rec) {
-  ensure(homeDir)
-  return appendJsonl(stateFile(homeDir, KIND, rec.at), rec)
+  ensure(contextOf(homeDir).home)
+  return appendJsonl(affectDataFile(homeDir, rec.at), rec)
 }
 
 // 跨月合读（design §3 的分片规则）：按自然边界粗筛分片，再按 at 精确过滤。
@@ -145,29 +145,19 @@ function asOp(rec) {
   return null
 }
 
-// 分片枚举：store 的 listShards 只认它列出的五种（affect 不在里面，store 不许改），
-// 所以目录从 store 的 stateFile 推出来，名字按同一条命名规则筛——不自己拼数据目录。
+// 文件粒度遮蔽由 soul 门面完成：新布局的某月存在就只读该月，其他旧月仍可回退。
 function shards(homeDir, from, to) {
-  const probe = Number.isFinite(to) ? to : Number.isFinite(from) ? from : now()
-  const dir = path.dirname(stateFile(homeDir, KIND, probe))
-  let names = []
-  try {
-    names = fs.readdirSync(dir)
-  } catch (e) {
-    // 还没写过任何东西：空结果不等于出错，第一次写盘时 ensure 会把目录建出来。
-    if (e && e.code === 'ENOENT') return []
-    throw e
-  }
   const found = []
-  for (const name of names) {
-    const span = spanOf(name)
+  for (const file of affectDataShards(homeDir)) {
+    const name = path.basename(file)
+    const span = spanOf(name.startsWith('affect-') ? name : `affect-${name}`)
     if (!span) continue
     if (Number.isFinite(from) && span.end <= from) continue
     if (Number.isFinite(to) && span.start > to) continue
-    found.push(span)
+    found.push({ ...span, file })
   }
   found.sort((a, b) => a.start - b.start)
-  return found.map((one) => path.join(dir, one.name))
+  return found.map((one) => one.file)
 }
 
 // 文件名 → 覆盖的半个开区间 [start, end)。本地构造零点，与 core 的 monthKey 同一口径。

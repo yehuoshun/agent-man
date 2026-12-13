@@ -1,14 +1,15 @@
 // 便条与日程都是 op 流水账（design §4）：只追加 add / take / done，当前状态靠折叠现算。
 // 两条流共用这一份，因为它们的分片规则、坏行口径、排序口径完全一样——
 // 抄第二份的唯一后果是将来改一处忘一处。
-import { appendJsonl, ensure, listShards, readJsonl, stateFile } from '../store/index.mjs'
+import { appendJsonl, ensure, readJsonl } from '../store/index.mjs'
+import { contextOf, privateDataFile, privateDataShards } from '../soul/index.mjs'
 import { isOp } from './shape.mjs'
 
 // 写一条 op：ensure 只在这里调——读命令一行都不该写盘（design §5 末尾）。
 // 分片按这条 op 自己的 at 落月：11 月 take 一条 10 月的便条，take 就写在 11 月的文件里。
 export function appendOp(homeDir, kind, rec) {
-  ensure(homeDir)
-  return appendJsonl(stateFile(homeDir, kind, rec.at), rec)
+  ensure(contextOf(homeDir).home)
+  return appendJsonl(privateDataFile(homeDir, kind, rec.at), rec)
 }
 
 // 跨月分片读成一条连续流水账：listShards 只按自然边界粗筛、按月份升序返回，
@@ -17,8 +18,8 @@ export function appendOp(homeDir, kind, rec) {
 export function readOps(homeDir, kind) {
   const ops = []
   let bad = 0
-  for (const file of listShards(homeDir, kind)) {
-    const got = readJsonl(file)
+  for (const shard of privateDataShards(homeDir, kind)) {
+    const got = readJsonl(shard.path)
     bad += got.bad
     for (const rec of got.items) {
       if (isOp(rec)) ops.push(rec)

@@ -2,6 +2,7 @@
 // 必带 due、到点而不是靠触发——所以 plans 没有 match，日程不触发 cue（design §2）。
 import { now } from '../core/index.mjs'
 import { claim } from '../store/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { appendOp, fold, readOps } from './ledger.mjs'
 import { atOf, gate, optsOf, textOf, timeOf } from './shape.mjs'
 
@@ -18,7 +19,7 @@ export async function add(homeDir, input, extra) {
   if (due === undefined) {
     throw new Error('日程要给 due：2026-11-20 09:00 / 明天 9:00 / 3d 都行，缺了就不叫日程')
   }
-  const id = await claim(homeDir, 'p', at, { dayStart: opts.dayStart ?? 0 })
+  const id = await claim(contextOf(homeDir).home, 'p', at, { dayStart: opts.dayStart ?? 0 })
   const rec = { op: 'add', id, at, text, due }
   return appendOp(homeDir, KIND, gate(KIND, rec))
 }

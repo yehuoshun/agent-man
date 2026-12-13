@@ -2,6 +2,7 @@
 // 记忆体在 state/notes-<月>.jsonl，只追加 add / take / drop，当前有哪些活便条靠折叠现算。
 import { NOTE_TTL, jaccard, now, tokens } from '../core/index.mjs'
 import { claim } from '../store/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { appendOp, fold, readOps } from './ledger.mjs'
 import { atOf, gate, optsOf, textOf, timeOf, ttlOf } from './shape.mjs'
 
@@ -20,7 +21,7 @@ export async function add(homeDir, input, extra) {
   const ttl = ttlOf(opts.ttl)
   // 字段顺序照 design §4：op, id, at, text, trigger, when, ttl；没有 when 就不写这一格。
   // 校验排在抢号之后没关系：真被拒也只是一枚空号，不影响唯一性，而重号才是致命的。
-  const id = await claim(homeDir, 'n', at, { dayStart: opts.dayStart ?? 0 })
+  const id = await claim(contextOf(homeDir).home, 'n', at, { dayStart: opts.dayStart ?? 0 })
   const rec = { op: 'add', id, at, text, trigger }
   if (when !== undefined) rec.when = when
   rec.ttl = ttl
