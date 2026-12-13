@@ -36,7 +36,7 @@ test('kill 后 continue 不解除，boss resume 才解除 kill 与 stop 门禁',
   assert.equal(afterContinue.control.state, 'killed')
   await intend(dir, { soul: 'alice', intent: 'stop', at: T + 2, why: '停止' })
   const resumed = await resume(dir, { soul: 'alice', by: 'boss', at: T + 3, why: '解除运行门禁' })
-  assert.equal(resumed.control.state, 'running')
+  assert.equal(resumed.control.state, 'stopped', 'stop 仍需更晚 continue，kill 解除不代发运行意图')
   const continued = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 4, why: '重新开始' })
   assert.equal(continued.control.state, 'running')
 })
@@ -51,24 +51,36 @@ test('同刻 kill 高于 resume，任意排列与重放都是 killed', () => {
   assert.deepEqual(adjudicate(logs, { soul: 'alice', now: T }), one)
 })
 
-test('stop 后普通 continue 不恢复，只有更晚的 boss resume 才解除门禁', async () => {
+test('pause 后 resume 不偷改暂停状态，更晚 continue 才 running', async () => {
+  const dir = home()
+  await intend(dir, { soul: 'alice', intent: 'pause', at: T, why: '暂停' })
+  const resumed = await resume(dir, { soul: 'alice', by: 'boss', at: T + 1, why: '检查门禁' })
+  assert.equal(resumed.control.state, 'paused')
+  const continued = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 2, why: '重新开始' })
+  assert.equal(continued.control.state, 'running')
+})
+
+test('stop 后普通 continue 不恢复，boss resume 解除门禁但不代发 continue', async () => {
   const dir = home()
   await intend(dir, { soul: 'alice', intent: 'stop', at: T, why: '停止' })
   const denied = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 1, why: '越权恢复' })
   assert.equal(denied.control.state, 'stopped')
   const resumed = await resume(dir, { soul: 'alice', by: 'boss', at: T + 2, why: '解除 stop' })
-  assert.equal(resumed.control.state, 'running')
+  assert.equal(resumed.control.state, 'stopped', 'resume 只放开 stop 门闩，不代发 continue')
   const allowed = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 3, why: '重新开始' })
   assert.equal(allowed.control.state, 'running')
+  await intend(dir, { soul: 'alice', intent: 'stop', at: T + 4, why: '重新停止' })
+  const relocked = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 5, why: '不能越过新 stop' })
+  assert.equal(relocked.control.state, 'stopped')
 })
 
-test('stop 后 pause 再 continue 仍被持久 stop 门闩拒绝', async () => {
+test('stop 门闩只拦 continue，更晚 pause 是最新意图', async () => {
   const dir = home()
   const stopped = await intend(dir, { soul: 'alice', intent: 'stop', at: T, why: '停止' })
-  await intend(dir, { soul: 'alice', intent: 'pause', at: T + 1, why: '暂停' })
+  const paused = await intend(dir, { soul: 'alice', intent: 'pause', at: T + 1, why: '暂停' })
   const denied = await intend(dir, { soul: 'alice', intent: 'continue', at: T + 2, why: '越权恢复' })
-  assert.equal(denied.control.state, 'stopped')
-  assert.equal(denied.control.intentId, stopped.item.id)
+  assert.equal(denied.control.state, 'paused')
+  assert.equal(denied.control.intentId, paused.item.id, 'continue 被门闩忽略，最新意图仍是 pause')
 })
 
 test('stop 后 pause 必须等 boss resume 才允许 continue', async () => {

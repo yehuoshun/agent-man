@@ -45,13 +45,13 @@ export function adjudicate(records, input = {}) {
     .sort((a, b) => a.one.at - b.one.at || (RANK[a.one.op] ?? RANK[a.one.intent] ?? -1)
       - (RANK[b.one.op] ?? RANK[b.one.intent] ?? -1) || compareId(a.one, b.one) || a.sequence - b.sequence)
   let killed = null
-  let stopped = null
+  let latch = false
   let latest = null
   for (const { one } of items) {
     // 同刻按 resume → continue → pause → stop → kill 折叠，输入顺序不影响结果。
     if (one.op === 'resume') {
       killed = null
-      stopped = null
+      latch = false
       continue
     }
     if (one.op === 'kill') {
@@ -59,13 +59,13 @@ export function adjudicate(records, input = {}) {
       continue
     }
     if (one.op === 'intent') {
-      if (stopped && one.intent === 'continue') continue
-      if (one.intent === 'stop') stopped = one
+      if (one.intent === 'continue' && latch) continue
+      if (one.intent === 'stop') latch = true
       latest = one
     }
   }
   if (killed) return result(soul, 'killed', killed, now, killed.why)
-  if (stopped) return result(soul, 'stopped', stopped, now, stopped.why)
+  if (latest?.intent === 'stop') return result(soul, 'stopped', latest, now, latest.why)
   if (latest?.intent === 'pause') return result(soul, 'paused', latest, now, latest.why)
   return result(soul, 'running', latest, now, latest?.why ?? '新灵魂默认允许继续')
 }
