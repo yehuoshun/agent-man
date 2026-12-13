@@ -107,6 +107,20 @@ test('非 boss 不能伪造 from 越权撤回别人的分享', async () => {
   assert.equal(listShared(dir, { for: 'alice' }).items.length, 1)
 })
 
+test('只给分享时刻、不给 originalAt：找原记录也用这个时刻，绝不退回真实时钟', async () => {
+  const dir = home()
+  // 一份远在过去的事件：只有把"找原记录"钉在 at 上才找得到。若拿真实时钟去算分片，
+  // 过零点、跨月、或者哪天换成别的机器跑，这条就会报「来源主体没有这条 event」。
+  const old = { ...event, id: 'e-old', at: new Date(2024, 2, 5, 9).getTime() }
+  appendPrivate(dir, 'default', 'events', old)
+  const sharedAt = new Date(2026, 11, 13, 23, 59).getTime()
+  const item = await share(dir, {
+    id: old.id, from: 'default', by: 'default', to: ['alice'], type: 'event', at: sharedAt,
+  })
+  assert.equal(item.source.scope, 'private')
+  assert.equal(listShared(dir, { for: 'alice' }).items.length, 1)
+})
+
 test('分享 event、note、plan 按原记录时间跨日月定位，而不是分享时间', async () => {
   const dir = home()
   const records = [

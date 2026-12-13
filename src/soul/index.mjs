@@ -9,7 +9,7 @@ export { check, importCard, knobsOf, read, stripMarks } from './card.mjs'
 export { build } from './inject.mjs'
 export {
   appendPrivate, auditFile, auditSubjects, auditShards, contextOf, privateDataFile,
-  privateDataShards, privateFile, readPrivate, readableAffectData, readablePrivate,
+  privateDataShards, privateFile, privateRecordShards, readPrivate, readableAffectData, readablePrivate,
   readablePrivateData, readableSelf, scopePath,
   affectDataFile, affectDataShards, affectMetaFile, privateMetaFile, stateDataFile, stateDataShards,
 } from './scope.mjs'

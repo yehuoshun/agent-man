@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { now as coreNow } from '../core/index.mjs'
 import { appendJsonl, claim, readJsonl } from '../store/index.mjs'
-import { affectDataFile, readableAffectData, readableSelf, readPrivate, scopePath } from './scope.mjs'
+import { affectDataFile, privateRecordShards, readableAffectData, readableSelf, scopePath } from './scope.mjs'
 import { soulName } from './store.mjs'
 
 const TYPES = new Set(['event', 'memory', 'rule', 'note', 'plan', 'self', 'relationship', 'affect'])
@@ -21,7 +21,10 @@ export async function share(home, input = {}) {
   if (to.includes(from)) throw new TypeError('分享接收者不能是来源自己：自己的私有记录本来就可见')
 
   const id = text(input.id, 'id')
-  const original = locate(home, from, type, id, input.originalAt)
+  // 找原记录用的时刻跟这次分享同一个钟：没给 originalAt 就用 at。绝不退回真实时钟——
+  // 一旦退回，"零点之后分享昨天的事"会在今天这一天分片里找不到记录，报成"来源主体没有这条"
+  // （用例传死的 T 只在白天跑得绿，跨零点就红，那是时钟漏进来的证据）。
+  const original = locate(home, from, type, id, input.originalAt ?? at)
   const shareId = await claim(home, 's', at)
   const item = {
     op: 'share', id: shareId, at, from, by, to, type,
@@ -85,19 +88,24 @@ export function revoke(home, input = {}) {
   return item
 }
 
-function locate(home, from, type, rawId, originalAt) {
+function locate(home, from, type, rawId, at) {
   const id = text(rawId, 'id')
   if (PRIVATE_TYPE[type]) {
-    const got = readPrivate(home, from, PRIVATE_TYPE[type], time(originalAt))
-    const found = got.items.find((one) => one.id === id)
-    if (!found) throw new TypeError(`来源主体没有这条 ${type}：${id}，不能分享未持有记录`)
-    return {
-      scope: 'private',
-      legacy: got.legacy,
-      path: got.path,
-      text: found.fact ?? found.text,
-      evidence: Array.isArray(found.evidence?.ids) ? [...found.evidence.ids] : [id],
+    // 按 id 在**全部分片**里找：id 全局唯一，原件住在哪一天/哪一月的片上由它自己的 at 决定，
+    // 与"什么时候分享"无关（跨零点分享昨天的事是常态）。只读分享那一刻的那一片，等于要求
+    // 调用方额外送 originalAt，否则过了零点就报「来源主体没有这条」——那是时钟漏进判断里。
+    for (const shard of privateRecordShards({ home, owner: from }, PRIVATE_TYPE[type])) {
+      const found = readJsonl(shard.path).items.find((one) => one.id === id)
+      if (!found) continue
+      return {
+        scope: 'private',
+        legacy: shard.legacy === true,
+        path: shard.path,
+        text: found.fact ?? found.text,
+        evidence: Array.isArray(found.evidence?.ids) ? [...found.evidence.ids] : [id],
+      }
     }
+    throw new TypeError(`来源主体没有这条 ${type}：${id}，不能分享未持有记录`)
   }
   if (type === 'self') {
     const source = readableSelf(home, from)
@@ -108,7 +116,7 @@ function locate(home, from, type, rawId, originalAt) {
     if (value === null || id !== 'self') throw new TypeError('self 分享要求实际存在 self.md，且 id 为 self')
     return { scope: 'self', legacy: source.legacy, path: source.path, text: value, evidence: [id] }
   }
-  const affectSource = readableAffectData({ home, owner: from }, time(originalAt))
+  const affectSource = readableAffectData({ home, owner: from }, at)
   const file = type === 'relationship'
     ? scopePath(home, from, 'relationships', `${id.split(':')[0]}.jsonl`)
     : affectSource
@@ -116,7 +124,7 @@ function locate(home, from, type, rawId, originalAt) {
   if (!found) throw new TypeError(`来源主体没有这条 ${type}：${id}`)
   return {
     scope: type === 'relationship' ? 'relationships' : 'affect',
-    legacy: type === 'affect' && file !== affectDataFile({ home, owner: from }, time(originalAt)),
+    legacy: type === 'affect' && file !== affectDataFile({ home, owner: from }, at),
     path: file,
     text: found.fact ?? found.why,
     evidence: [id],
