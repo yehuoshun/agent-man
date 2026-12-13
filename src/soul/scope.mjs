@@ -69,11 +69,14 @@ export function affectDataFile(input, at) {
   return path.join(ctx.home, 'state', `affect-${monthKey(at)}.jsonl`)
 }
 
+// 命名灵魂的 affect 状态另起一份 `affect/baseline.json`（design §17.2 那张表）：根布局只有一份
+// 全仓状态文件（由 store 侧的 metaFile 给），命名灵魂各自记自己的基线与峰值，混进别人那一份
+// 就等于把两个灵魂的情绪搅在一起。文件名走 FILES 表，不许在这里再写一次字面量。
 export function affectMetaFile(input) {
   const ctx = contextOf(input)
   return ctx.owner === null
     ? metaFile(ctx.home)
-    : scopePath(ctx.home, ctx.owner, 'affect', 'state.json')
+    : scopePath(ctx.home, ctx.owner, 'affect', FILES.baseline)
 }
 
 export function privateMetaFile(input) {
@@ -164,6 +167,18 @@ export function readPrivate(home, owner, kind, at) {
   const source = readablePrivate(home, owner, kind, at)
   const got = readJsonl(source.path)
   return { ...source, items: got.items, bad: got.bad }
+}
+
+// 按 id 找一条私有记录时要翻的全部分片：memory / rules 本来就是一个文件，其余按日、按月分片
+// （§17.2）。为什么要有这个函数：id 全局唯一，原件住在哪一片由它自己的 `at` 决定，按"某一次
+// 操作的时刻"只读一片会漏——那是把时钟当成索引。分片规则只有 scope 这一处知道，别让调用方
+// 自己拼。
+export function privateRecordShards(input, kind) {
+  if (kind === 'memory' || kind === 'rules') {
+    const one = readablePrivateData(input, kind, 0)
+    return [{ path: one.path, legacy: one.legacy === true }]
+  }
+  return privateDataShards(input, kind)
 }
 
 export function appendPrivate(home, owner, kind, record) {
