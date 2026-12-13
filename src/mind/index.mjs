@@ -13,7 +13,8 @@ export * as gate from './gate.mjs'
 // 一次把事情看全：现在几点、该不该说话、为什么、摆得上屏的处境是哪些、账上压着什么。
 // 配置只解析一次往下递（§15），坏行与坏配置的提醒都收在 warnings 里，等上层打 "! "。
 export function brief(homeDir, options = {}) {
-  const input = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
+  // 与 situation / judge 同一个规矩：第二个位置的 options 不许被对象分支吞掉。
+  const input = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...options, ...homeDir }
   const ctx = contextOf(input)
   const home = ctx.home
   if (typeof home !== 'string' || home === '') {

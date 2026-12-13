@@ -14,7 +14,10 @@ import { lastSaid, state as debtState } from './debt.mjs'
 import { quietAt } from './gate.mjs'
 
 export function situation(homeDir, options = {}) {
-  const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
+  // 两种写法都要成立：situation(home, { now }) 与 situation({ home, ... }, { now })。
+  // 早先对象分支只认第一个参数，第二个位置的 now / parts / knobs 被静默丢掉，
+  // 于是 scene.at 落到真实时钟、"零件答话"与灵魂卡旋钮整段消失——调用方看起来传对了，屏上却全错。
+  const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...options, ...homeDir }
   const ctx = contextOf(call)
   const home = ctx.home
   if (typeof home !== 'string' || home === '') {

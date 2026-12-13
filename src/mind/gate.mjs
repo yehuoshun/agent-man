@@ -1,4 +1,4 @@
-﻿// 开口门：此刻要不要说话。只判不说——不调模型、不生成台词；
+// 开口门：此刻要不要说话。只判不说——不调模型、不生成台词；
 // 该说什么由宿主决定，这里只回一个判决与一句给人看的理由（design §7 的 gate 只有 judge）。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -17,7 +17,10 @@ const MINUTES_PER_HOUR = 60
 // 判决。`now` 是数字，一个解释都不许在这里做第二次。
 // 顺序是 force ＞ 静默 ＞ 最小间隔 ＞ 到底有没有事由。
 export function judge(homeDir, options = {}) {
-  const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...homeDir }
+  // 与 situation 同一个规矩：judge(home, { now }) 与 judge({ home, ... }, { now }) 都要成立。
+  // 对象分支早先只认第一个参数，第二个位置的 now / minGap / force 被静默丢掉，
+  // 结果 `context cue --why`、`--min-gap` 全被当成没传——门看起来判了，其实判的是默认值。
+  const call = typeof homeDir === 'string' ? { ...options, home: homeDir } : { ...options, ...homeDir }
   const ctx = contextOf(call)
   const home = ctx.home
   if (typeof home !== 'string' || home === '') {
