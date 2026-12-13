@@ -25,6 +25,10 @@ const USAGE = [
   '  agent-man context cue [--min-gap 6h] [--peek] [--why "…"]   此刻要不要开口（不说退 1）',
   '  agent-man audit  trace [--limit N] | timeline [--limit N] [--all] | orphan',
   '  agent-man soul   ls | use <名字> | show [名字] | check [名字] | import <卡文件>',
+  '  agent-man share  add --id <记录> --type <类型> --to <灵魂>[,…] · rm --id <分享> --type <类型> --to <灵魂> · ls',
+  '  agent-man mail   send "<正文>" --to <灵魂>[,…] [--replyTo <原信>] · inbox · read <id>',
+  '  agent-man runtime intent <kill|pause|stop|resume> --why "<理由>" · kill · resume · status',
+  '  agent-man conversation start "<正文>" --to <灵魂> · current · end <conversationId>',
   '  agent-man config  path | show | get <a.b> | set <a.b> <值> | reset [<a.b>]',
   '  agent-man doctor',
   '  agent-man <其它名字> …            PATH 上的 agent-man-<名字>（零件直通）',
@@ -51,6 +55,14 @@ export async function main(argv, ctx = {}) {
   const err = ctx.err ?? ((line) => process.stderr.write(line))
   const args = Array.isArray(argv) ? argv.slice() : []
   const now = clockOf(ctx)
+  // owner 只能由这一个门显式绑定；旧调用没给 owner 就是 default 私有 + 旧根回退。
+  const owner = typeof ctx.owner === 'string' && ctx.owner.trim() !== '' ? ctx.owner.trim()
+    : (typeof env.AGENT_MAN_SOUL === 'string' && env.AGENT_MAN_SOUL.trim() !== ''
+      ? env.AGENT_MAN_SOUL.trim() : null)
+  const actor = typeof ctx.actor === 'string' && ctx.actor.trim() !== '' ? ctx.actor.trim()
+    : (typeof env.AGENT_MAN_ACTOR === 'string' && env.AGENT_MAN_ACTOR.trim() !== ''
+      ? env.AGENT_MAN_ACTOR.trim() : (owner ?? 'boss'))
+  const call = { ...ctx, env, out, err, now, owner, actor }
 
   // 帮助先于一切：`agent-man memory add --help` 也该看到用法，而不是"参数错"。
   if (args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
@@ -68,7 +80,7 @@ export async function main(argv, ctx = {}) {
       err('! 认不出这条命令（打 agent-man --help 看有哪些命令）\n')
       return 2
     }
-    return await plugin(args[0], args.slice(1), { env, out, err, now })
+    return await plugin(args[0], args.slice(1), call)
   }
-  return await found.handler({ env, out, err, now, argv: args, name: found.name, rest: found.args })
+  return await found.handler({ ...call, argv: args, name: found.name, rest: found.args })
 }

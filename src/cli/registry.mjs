@@ -8,6 +8,7 @@ import * as memory from '../memory/index.mjs'
 import * as mind from '../mind/index.mjs'
 import * as parts from '../parts/index.mjs'
 import * as soulCards from '../soul/index.mjs'
+import * as runtime from '../runtime/index.mjs'
 import { home } from '../store/index.mjs'
 import { item as record, list as records, renderDigest, renderScreen } from '../view/index.mjs'
 
@@ -30,6 +31,20 @@ export const TABLE = new Map([
   ['soul show', guard(soulShow)],
   ['soul check', guard(soulCheck)],
   ['soul import', guard(soulImport)],
+
+  ['share add', guard(shareAdd)],
+  ['share rm', guard(shareRm)],
+  ['share ls', guard(shareLs)],
+  ['mail send', guard(mailSend)],
+  ['mail inbox', guard(mailInbox)],
+  ['mail read', guard(mailRead)],
+  ['runtime intent', guard(runtimeIntent)],
+  ['runtime kill', guard(runtimeIntent)],
+  ['runtime resume', guard(runtimeIntent)],
+  ['runtime status', guard(runtimeStatus)],
+  ['conversation start', guard(conversationStart)],
+  ['conversation current', guard(conversationCurrent)],
+  ['conversation end', guard(conversationEnd)],
 
   // 情景层：只记发生过的事，不改结论。
   ['event', guard(eventLs)],
@@ -334,6 +349,16 @@ function homeOf(ctx) {
   return home(ctx.env)
 }
 
+function domainOf(ctx) {
+  return { home: homeOf(ctx), owner: ctx.owner ?? null, actor: ctx.actor ?? 'boss' }
+}
+
+function runtimeOf(ctx) {
+  const got = domainOf(ctx)
+  if (got.owner === null) got.owner = 'default'
+  return got
+}
+
 // --json 的出口也只有一个：一行、不缩进、别的什么都不许混进 stdout（design §6）。
 function jsonOut(ctx, value) {
   ctx.out(`${JSON.stringify(value)}\n`)
@@ -356,6 +381,138 @@ function cfgOf(ctx) {
 function rowsOf(ctx, items, kind, build) {
   const shaped = items.map((one) => build(one, ctx))
   return records(shaped, kind)
+}
+
+// ── 多灵魂入口：署名只来自已绑定 owner/actor，正文绝不解释成命令。 ─────────────
+async function shareAdd(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['id', 'type', 'to', 'at'], bools: ['json', 'authorized'] })
+  noWords(words, 'agent-man share add --id <原记录> --type event|memory|rule|note|plan|self|relationship|affect --to <灵魂>[,…]')
+  const where = runtimeOf(ctx)
+  const to = idsOf(arg(flags, 'to'))
+  if (!arg(flags, 'id') || !arg(flags, 'type') || to.length === 0) {
+    throw new Error('用法：agent-man share add --id <原记录> --type <类型> --to <灵魂>[,…]')
+  }
+  const got = await soulCards.share(homeOf(ctx), {
+    id: arg(flags, 'id'), type: arg(flags, 'type'), to, from: where.owner, by: where.actor,
+    authorized: on(flags, 'authorized'), at: instant(ctx, arg(flags, 'at'), 'at') ?? ctx.now,
+  })
+  jsonOut(ctx, got)
+  return 0
+}
+
+function shareRm(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['id', 'type', 'to'], bools: ['json'] })
+  noWords(words, 'agent-man share rm --id <分享id> --type <类型> --to <灵魂>')
+  const where = runtimeOf(ctx)
+  if (!arg(flags, 'id') || !arg(flags, 'type') || idsOf(arg(flags, 'to')).length !== 1) {
+    throw new Error('用法：agent-man share rm --id <分享id> --type <类型> --to <一个灵魂>')
+  }
+  const got = soulCards.revoke(homeOf(ctx), {
+    id: arg(flags, 'id'), type: arg(flags, 'type'), to: idsOf(arg(flags, 'to')),
+    for: idsOf(arg(flags, 'to'))[0], from: where.owner, by: where.actor, at: ctx.now,
+  })
+  jsonOut(ctx, got)
+  return 0
+}
+
+function shareLs(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['for'], bools: ['json'] })
+  noWords(words, 'agent-man share ls [--for <接收者；仅 boss 可指定>]')
+  const where = runtimeOf(ctx)
+  const recipient = arg(flags, 'for') ?? where.owner
+  if (recipient !== where.owner && where.actor !== 'boss') throw new Error('普通灵魂只能列自己的 shared')
+  const got = soulCards.listShared(homeOf(ctx), { for: recipient, by: where.actor })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else for (const one of got.items) {
+    ctx.out(`${one.id}  from=${one.from} by=${one.by} type=${one.type}  ${one.text ?? ''}\n`)
+  }
+  return 0
+}
+
+function mailSend(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['to', 'replyTo'], bools: ['json'] })
+  const text = words.join(' ').trim()
+  if (!text || !arg(flags, 'to')) {
+    throw new Error('用法：agent-man mail send "<正文>" --to <灵魂>[,…] [--replyTo <原信id>]')
+  }
+  const got = runtime.send(runtimeOf(ctx), {
+    to: idsOf(arg(flags, 'to')), text, replyTo: arg(flags, 'replyTo'), at: ctx.now,
+  })
+  jsonOut(ctx, got)
+  return 0
+}
+
+function mailInbox(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['to', 'limit'], bools: ['json'] })
+  noWords(words, 'agent-man mail inbox [--to <自己；boss 可点名>] [--limit N] [--json]')
+  const where = runtimeOf(ctx)
+  const to = arg(flags, 'to') ?? where.owner
+  if (to !== where.owner && where.actor !== 'boss') throw new Error('普通灵魂只能读自己的 inbox')
+  const got = runtime.inbox(homeOf(ctx), { to, now: ctx.now, limit: limitOf(flags) })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else for (const one of got.items) ctx.out(`${one.id}  from=${one.from}  ${one.text}\n`)
+  return 0
+}
+
+function mailRead(ctx) {
+  const { words, flags } = split(ctx.rest, { bools: ['json'] })
+  const id = words.join(' ').trim()
+  if (!id) throw new Error('用法：agent-man mail read <来信id>')
+  const where = runtimeOf(ctx)
+  const got = runtime.read(homeOf(ctx), id)
+  if (where.actor !== 'boss' && !got.to.includes(where.owner)) throw new Error('普通灵魂只能读发给自己的信')
+  jsonOut(ctx, got)
+  return 0
+}
+
+async function runtimeIntent(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['why', 'to'], bools: ['json'] })
+  noWords(words, 'agent-man runtime intent|kill|resume <kill|pause|stop|resume> --why "<理由>"')
+  const action = ctx.name === 'runtime kill' ? 'kill' : ctx.name === 'runtime resume' ? 'resume' : words[0]
+  if (ctx.name === 'runtime intent' && words.length !== 1) {
+    throw new Error('用法：agent-man runtime intent <kill|pause|stop|resume> --why "<理由>"')
+  }
+  const got = await runtime.set(runtimeOf(ctx), { action, why: arg(flags, 'why'), at: ctx.now })
+  jsonOut(ctx, got)
+  return 0
+}
+
+function runtimeStatus(ctx) {
+  const { words, flags } = split(ctx.rest, { bools: ['json'] })
+  noWords(words, 'agent-man runtime status')
+  jsonOut(ctx, runtime.status(runtimeOf(ctx), { now: ctx.now }))
+  return 0
+}
+
+function conversationStart(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['to'], bools: ['json'] })
+  const text = words.join(' ').trim()
+  if (!text || !arg(flags, 'to')) throw new Error('用法：agent-man conversation start "<正文>" --to <一个灵魂>')
+  const to = idsOf(arg(flags, 'to'))
+  if (to.length !== 1) throw new Error('新对话只能有一个收信人：--to <灵魂>')
+  jsonOut(ctx, runtime.adjudicate(runtimeOf(ctx), { to: to[0], text, at: ctx.now }))
+  return 0
+}
+
+function conversationCurrent(ctx) {
+  const { words, flags } = split(ctx.rest, { bools: ['json'] })
+  noWords(words, 'agent-man conversation current [--json]')
+  const got = runtime.conversations(homeOf(ctx), { owner: runtimeOf(ctx).owner, now: ctx.now })
+  jsonOut(ctx, got)
+  return 0
+}
+
+async function conversationEnd(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['why'], bools: ['json'] })
+  const id = words.join(' ').trim()
+  if (!id) throw new Error('用法：agent-man conversation end <conversationId> [--why "<理由>"]')
+  const where = runtimeOf(ctx)
+  const got = runtime.readConversation(homeOf(ctx), id)
+  if (got.owner !== where.owner && where.actor !== 'boss') throw new Error('不能结束别人的对话')
+  const control = await runtime.set(where, { action: 'stop', why: arg(flags, 'why') ?? `结束对话 ${id}`, at: ctx.now })
+  const out = runtime.adjudicate(where, { action: 'stop', to: got.owner, conversationId: id, at: ctx.now })
+  jsonOut(ctx, { control, route: out })
+  return 0
 }
 
 // ── 情景层：event ──────────────────────────────────────────────────────────
@@ -1270,6 +1427,13 @@ async function soulUse(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const name = words.join(' ').trim()
   if (!name) throw new Error('用法：agent-man soul use <名字>')
+  if (!soulCards.list(homeOf(ctx)).some((one) => one.name === name)) {
+    throw new Error(`找不到灵魂卡：${name}（先用 agent-man soul import <卡文件> 导入）`)
+  }
+  if (ctx.owner !== null && ctx.owner !== undefined) {
+    throw new Error('已绑定 owner 时不能用 soul use 改写全局指针；身份由 AGENT_MAN_SOUL 显式绑定')
+  }
+  // 无 owner 的 boss 操作只改变下一次新对话的默认收信人，不重写现有绑定。
   const rec = await soulCards.use(homeOf(ctx), name, { at: ctx.now, by: 'cli' })
   if (on(flags, 'json')) jsonOut(ctx, rec)
   else ctx.out(`已切到 ${rec.name}（记忆与事件一个字节没动）\n`)
