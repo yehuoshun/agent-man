@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { adjudicate, continueConversation, inbox, intend, kill, resume, send, startConversation }
+import { adjudicate, continueConversation, getConversation, inbox, intend, kill, resume, send, startConversation }
   from '../src/runtime/index.mjs'
 
 const T = new Date(2026, 11, 13, 15).getTime()
@@ -120,6 +120,10 @@ test('新信单播；暂停只投递不执行，boss kill 不创建对话', asyn
   const paused = await send(dir, { from: 'boss', to: 'alice', text: '来信', at: T + 1 })
   assert.equal(paused.route.allowed, false)
   assert.equal(paused.route.state, 'paused')
+  assert.equal(getConversation(dir, paused.item.conversationId).endedAt, null, 'pause 保留会话绑定')
+  const delivered = inbox(dir, { for: 'alice' }).items[0]
+  assert.equal(delivered.legacy, false)
+  assert.equal(delivered.path, path.join(dir, 'soul', 'alice', 'inbox', '2026-12.jsonl'))
   assert.equal(inbox(dir, { for: 'alice' }).items.length, 1)
   assert.equal(inbox(dir, { for: 'bob' }).items.length, 0)
   assert.throws(() => inbox(dir, { for: 'alice', by: 'bob' }), /不能读取/)
@@ -131,6 +135,22 @@ test('新信单播；暂停只投递不执行，boss kill 不创建对话', asyn
   assert.equal(inbox(dir, { for: 'bob' }).items[0].decision, 'killed')
 })
 
+test('更新一个灵魂的绑定不重写其他 owner，stopped 新信不留活跃绑定', async () => {
+  const dir = home()
+  const alice = await startConversation(dir, { soul: 'alice', at: T })
+  const bob = await startConversation(dir, { soul: 'bob', at: T + 1 })
+  const bobFile = path.join(dir, 'soul', 'bob', 'runtime', 'conversations.json')
+  const bobBefore = fs.readFileSync(bobFile)
+  await continueConversation(dir, { conversationId: alice.id, at: T + 2, cost: 1 })
+  assert.deepEqual(fs.readFileSync(bobFile), bobBefore)
+  assert.equal(getConversation(dir, alice.id).owner, 'alice')
+  assert.equal(getConversation(dir, bob.id).turns, 0)
+  await intend(dir, { soul: 'alice', intent: 'stop', at: T + 3, why: '停止' })
+  const stopped = await send(dir, { from: 'boss', to: 'alice', text: '只投递', at: T + 4 })
+  assert.equal(stopped.route.state, 'stopped')
+  assert.equal(getConversation(dir, stopped.item.conversationId).endedAt, T + 4)
+  assert.deepEqual(fs.readFileSync(bobFile), bobBefore)
+})
 test('合法回复沿用对话，伪造 replyTo 与换收件人拒绝，不自动循环', async () => {
   const dir = home()
   const first = await send(dir, { from: 'boss', to: 'alice', text: '请回答', at: T, maxTurns: 5 })

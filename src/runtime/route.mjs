@@ -14,11 +14,11 @@ export async function startConversation(home, input = {}) {
   const id = await claim(home, 'c', at)
   const all = readBindings(home)
   const binding = {
-    id: `c-${id.slice(2)}`, soul, createdAt: at, endedAt: null,
+    id: `c-${id.slice(2)}`, owner: soul, soul, createdAt: at, endedAt: null,
     budget, maxTurns, used: 0, turns: 0, lastReason: 'created',
   }
   all.push(binding)
-  await writeBindings(home, all)
+  await writeBindings(home, all, soul)
   return publicBinding(binding)
 }
 
@@ -51,7 +51,7 @@ export async function continueConversation(home, input = {}) {
     binding.turns += 1
     binding.used += cost
   }
-  await writeBindings(home, all)
+  await writeBindings(home, all, binding.soul)
   return {
     allowed, soul: binding.soul, conversationId: id, at, why: reason,
     state: allowed ? 'running' : control.state === 'running' ? 'exhausted' : control.state,
@@ -70,7 +70,7 @@ export async function closeConversation(home, id, input = {}) {
   if (!binding) throw new TypeError(`未知 conversationId：${id}`)
   binding.endedAt ??= time(input.at)
   binding.lastReason = text(input.why, 'why')
-  await writeBindings(home, all)
+  await writeBindings(home, all, binding.soul)
   return publicBinding(binding)
 }
 
@@ -94,18 +94,13 @@ function readBindings(home) {
   return all
 }
 
-async function writeBindings(home, all) {
-  const groups = new Map()
-  for (const one of all) {
-    const owner = one.storageSoul ?? one.soul
-    if (!groups.has(owner)) groups.set(owner, [])
-    groups.get(owner).push(publicBinding(one))
-  }
-  for (const [owner, bindings] of groups) {
-    const file = scopePath(home, owner, 'runtime', 'conversations.json')
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    await writeAtomic(file, `${JSON.stringify(bindings, null, 2)}\n`)
-  }
+async function writeBindings(home, all, targetOwner) {
+  const bindings = all
+    .filter((one) => (one.storageSoul ?? one.owner ?? one.soul) === targetOwner)
+    .map(publicBinding)
+  const file = scopePath(home, targetOwner, 'runtime', 'conversations.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  await writeAtomic(file, `${JSON.stringify(bindings, null, 2)}\n`)
 }
 
 function publicBinding(one) {

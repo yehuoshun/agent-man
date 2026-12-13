@@ -5,7 +5,7 @@ import { now as coreNow } from '../core/index.mjs'
 import { scopePath, soulName } from '../soul/index.mjs'
 import { appendJsonl, claim, readJsonl } from '../store/index.mjs'
 import { adjudicate, readIntents } from './control.mjs'
-import { continueConversation, getConversation, startConversation } from './route.mjs'
+import { closeConversation, continueConversation, getConversation, startConversation } from './route.mjs'
 
 export async function send(home, input = {}) {
   const from = sender(input.from)
@@ -44,7 +44,10 @@ export async function send(home, input = {}) {
   appendMail(home, item)
   const projection = scopePath(home, to, 'inbox', month(at))
   fs.mkdirSync(path.dirname(projection), { recursive: true })
-  appendJsonl(projection, { ...item, owner: to, scope: 'inbox' })
+  appendJsonl(projection, { ...item, owner: to, scope: 'inbox', legacy: false, path: projection })
+  if (control.state === 'stopped') {
+    await closeConversation(home, conversationId, { at, why: control.why })
+  }
   if (control.state === 'killed' || control.state === 'stopped' || control.state === 'paused') {
     return { item, route: denied(to, conversationId, control, at) }
   }
@@ -62,7 +65,9 @@ export function inbox(home, input = {}) {
   for (const file of monthly(root)) {
     const got = readJsonl(file)
     bad += got.bad
-    items.push(...got.items.filter((one) => one.to === owner).map((one) => ({ ...one, owner, scope: 'inbox' })))
+    items.push(...got.items.filter((one) => one.to === owner).map((one) => ({
+      ...one, owner, scope: 'inbox', legacy: false, path: file,
+    })))
   }
   items.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return { owner, scope: 'inbox', items, bad }
@@ -76,7 +81,9 @@ export function mailLedger(home, input = {}) {
   for (const file of monthly(root, /^mail-\d{4}-\d{2}\.jsonl$/)) {
     const got = readJsonl(file)
     bad += got.bad
-    items.push(...got.items)
+    items.push(...got.items.map((one) => ({
+      ...one, owner: one.to, scope: 'inbox', legacy: false, path: file,
+    })))
   }
   return { items, bad }
 }
