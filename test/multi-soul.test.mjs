@@ -52,6 +52,26 @@ test('显式分享只投影给 to，来源与分享者分离且原条修改不�
   assert.equal(listShared(dir, { for: 'alice' }).items[0].text, '只给接收者看')
 })
 
+test('分享与 affect 读取投影保留真实来源、legacy 标记和实际路径', async () => {
+  const dir = home()
+  const legacyEvent = path.join(dir, 'events', '2026-12-13.jsonl')
+  fs.mkdirSync(path.dirname(legacyEvent), { recursive: true })
+  fs.writeFileSync(legacyEvent, `${JSON.stringify(event)}\n`)
+  const shared = await share(dir, {
+    id: event.id, from: 'default', by: 'default', to: ['alice'], type: 'event',
+    at: T, originalAt: T,
+  })
+  assert.deepEqual(shared.source, { owner: 'default', scope: 'private', legacy: true, path: legacyEvent })
+  assert.deepEqual(listShared(dir, { for: 'alice' }).items[0].source, shared.source)
+  const legacyAffect = path.join(dir, 'state', 'affect-2026-12.jsonl')
+  fs.mkdirSync(path.dirname(legacyAffect), { recursive: true })
+  fs.writeFileSync(legacyAffect, `${JSON.stringify({ id: 'a-legacy', at: T, why: '旧情绪' })}\n`)
+  const affect = await share(dir, {
+    id: 'a-legacy', from: 'default', by: 'default', to: ['alice'], type: 'affect',
+    at: T, originalAt: T,
+  })
+  assert.deepEqual(affect.source, { owner: 'default', scope: 'affect', legacy: true, path: legacyAffect })
+})
 test('缺四元组、未持有记录和未授权转述都拒绝，撤回逐接收者生效', async () => {
   const dir = home()
   appendPrivate(dir, 'default', 'events', event)
@@ -109,7 +129,7 @@ test('分享 event、note、plan 按原记录时间跨日月定位，而不是�
 test('affect 分享按已校验 originalAt 读取同月原分片', async () => {
   const dir = home()
   const originalAt = new Date(2026, 0, 10).getTime()
-  const file = scopePath(dir, 'default', 'affect', '2026-01.jsonl')
+  const file = scopePath(dir, 'default', 'affect', 'affect-2026-01.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${JSON.stringify({ id: 'a-same', owner: 'default', at: originalAt, why: '同月情绪' })}\n`)
   const item = await share(dir, {
@@ -123,7 +143,7 @@ test('affect 分享按已校验 originalAt 读取同月原分片', async () => {
 test('affect 分享按 originalAt 跨月定位，不按分享时间或缺省时间', async () => {
   const dir = home()
   const originalAt = new Date(2025, 11, 31, 23).getTime()
-  const file = scopePath(dir, 'default', 'affect', '2025-12.jsonl')
+  const file = scopePath(dir, 'default', 'affect', 'affect-2025-12.jsonl')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${JSON.stringify({ id: 'a-old', owner: 'default', at: originalAt, why: '旧月情绪' })}\n`)
   const item = await share(dir, {

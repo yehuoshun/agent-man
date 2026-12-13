@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { now as coreNow } from '../core/index.mjs'
 import { appendJsonl, claim, readJsonl } from '../store/index.mjs'
-import { readableSelf, readPrivate, scopePath } from './scope.mjs'
+import { affectDataFile, readableAffectData, readableSelf, readPrivate, scopePath } from './scope.mjs'
 import { soulName } from './store.mjs'
 
 const TYPES = new Set(['event', 'memory', 'rule', 'note', 'plan', 'self', 'relationship', 'affect'])
@@ -26,6 +26,9 @@ export async function share(home, input = {}) {
   const item = {
     op: 'share', id: shareId, at, from, by, to, type,
     ref: { owner: from, scope: original.scope, id },
+    source: {
+      owner: from, scope: original.scope, legacy: original.legacy === true, path: original.path,
+    },
     text: original.text,
     evidence: original.evidence,
   }
@@ -88,6 +91,8 @@ function locate(home, from, type, rawId, originalAt) {
     if (!found) throw new TypeError(`来源主体没有这条 ${type}：${id}，不能分享未持有记录`)
     return {
       scope: 'private',
+      legacy: got.legacy,
+      path: got.path,
       text: found.fact ?? found.text,
       evidence: Array.isArray(found.evidence?.ids) ? [...found.evidence.ids] : [id],
     }
@@ -99,14 +104,21 @@ function locate(home, from, type, rawId, originalAt) {
       if (!e || e.code !== 'ENOENT') throw e
     }
     if (value === null || id !== 'self') throw new TypeError('self 分享要求实际存在 self.md，且 id 为 self')
-    return { scope: 'self', text: value, evidence: [id] }
+    return { scope: 'self', legacy: source.legacy, path: source.path, text: value, evidence: [id] }
   }
+  const affectSource = readableAffectData({ home, owner: from }, time(originalAt))
   const file = type === 'relationship'
     ? scopePath(home, from, 'relationships', `${id.split(':')[0]}.jsonl`)
-    : scopePath(home, from, 'affect', month(time(originalAt)))
+    : affectSource
   const found = readJsonl(file).items.find((one) => one.id === id)
   if (!found) throw new TypeError(`来源主体没有这条 ${type}：${id}`)
-  return { scope: type === 'relationship' ? 'relationships' : 'affect', text: found.fact ?? found.why, evidence: [id] }
+  return {
+    scope: type === 'relationship' ? 'relationships' : 'affect',
+    legacy: type === 'affect' && file !== affectDataFile({ home, owner: from }, time(originalAt)),
+    path: file,
+    text: found.fact ?? found.why,
+    evidence: [id],
+  }
 }
 
 function monthly(root) {
