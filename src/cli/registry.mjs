@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 import * as affect from '../affect/index.mjs'
 import * as audit from '../audit/index.mjs'
 import { AFFECT_STIM_PER_HOUR, DEFAULT_WINDOW_DAYS, config, dayKey, parseWhen, rel }
@@ -384,6 +387,19 @@ function rowsOf(ctx, items, kind, build) {
 }
 
 // ── 多灵魂入口：署名只来自已绑定 owner/actor，正文绝不解释成命令。 ─────────────
+// 这里的 current 只读绑定文件本身：不是“挑最近一个灵魂”，也不产生新会话。
+function readCurrentConversation(file) {
+  let text = ''
+  try { text = fs.readFileSync(file, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') return null
+    throw e
+  }
+  const all = JSON.parse(text)
+  if (!Array.isArray(all)) throw new Error(`对话绑定损坏：${file}`)
+  const active = all.filter((one) => one.endedAt === null)
+  return active.length === 1 ? active[0] : null
+}
+
 async function shareAdd(ctx) {
   const { words, flags } = split(ctx.rest, { names: ['id', 'type', 'to', 'at'], bools: ['json', 'authorized'] })
   noWords(words, 'agent-man share add --id <原记录> --type event|memory|rule|note|plan|self|relationship|affect --to <灵魂>[,…]')
@@ -429,14 +445,18 @@ function shareLs(ctx) {
   return 0
 }
 
-function mailSend(ctx) {
-  const { words, flags } = split(ctx.rest, { names: ['to', 'replyTo'], bools: ['json'] })
+async function mailSend(ctx) {
+  const { words, flags } = split(ctx.rest, { names: ['to', 'replyTo', 'conversationId'], bools: ['json'] })
   const text = words.join(' ').trim()
   if (!text || !arg(flags, 'to')) {
-    throw new Error('用法：agent-man mail send "<正文>" --to <灵魂>[,…] [--replyTo <原信id>]')
+    throw new Error('用法：agent-man mail send "<正文>" --to <一个灵魂> [--replyTo <原信id> --conversationId <会话>]')
   }
-  const got = runtime.send(runtimeOf(ctx), {
-    to: idsOf(arg(flags, 'to')), text, replyTo: arg(flags, 'replyTo'), at: ctx.now,
+  const to = idsOf(arg(flags, 'to'))
+  if (to.length !== 1) throw new Error('来信只能有一个明确收信人：--to <灵魂>')
+  const where = runtimeOf(ctx)
+  const got = await runtime.send(homeOf(ctx), {
+    from: where.owner, to: to[0], text, replyTo: arg(flags, 'replyTo'),
+    conversationId: arg(flags, 'conversationId'), at: ctx.now,
   })
   jsonOut(ctx, got)
   return 0
@@ -448,20 +468,24 @@ function mailInbox(ctx) {
   const where = runtimeOf(ctx)
   const to = arg(flags, 'to') ?? where.owner
   if (to !== where.owner && where.actor !== 'boss') throw new Error('普通灵魂只能读自己的 inbox')
-  const got = runtime.inbox(homeOf(ctx), { to, now: ctx.now, limit: limitOf(flags) })
+  const got = runtime.inbox(homeOf(ctx), { for: to, by: where.actor, now: ctx.now })
   if (on(flags, 'json')) jsonOut(ctx, got)
   else for (const one of got.items) ctx.out(`${one.id}  from=${one.from}  ${one.text}\n`)
   return 0
 }
 
-function mailRead(ctx) {
+async function mailRead(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man mail read <来信id>')
   const where = runtimeOf(ctx)
-  const got = runtime.read(homeOf(ctx), id)
-  if (where.actor !== 'boss' && !got.to.includes(where.owner)) throw new Error('普通灵魂只能读发给自己的信')
-  jsonOut(ctx, got)
+  const visible = runtime.inbox(homeOf(ctx), { for: where.owner, by: where.actor }).items
+    .find((one) => one.id === id)
+  if (!visible) throw new Error(`当前 owner 的 inbox 没有来信 ${id}`)
+  const got = await runtime.markRead(homeOf(ctx), {
+    for: where.owner, by: where.owner, id, at: ctx.now,
+  })
+  jsonOut(ctx, { ...visible, receipt: got })
   return 0
 }
 
@@ -472,7 +496,16 @@ async function runtimeIntent(ctx) {
   if (ctx.name === 'runtime intent' && words.length !== 1) {
     throw new Error('用法：agent-man runtime intent <kill|pause|stop|resume> --why "<理由>"')
   }
-  const got = await runtime.set(runtimeOf(ctx), { action, why: arg(flags, 'why'), at: ctx.now })
+  const where = runtimeOf(ctx)
+  const at = ctx.now
+  const fn = action === 'kill' ? runtime.kill : action === 'resume' ? runtime.resume : runtime.intend
+  if ((action === 'kill' || action === 'resume') && where.actor !== 'boss') {
+    throw new Error(`${action} 只能由 boss 执行；普通灵魂用 runtime intent <pause|stop> --why "<理由>"`)
+  }
+  const got = await fn(homeOf(ctx), {
+    soul: where.owner, intent: action === 'kill' || action === 'resume' ? undefined : action,
+    why: arg(flags, 'why'), by: where.actor, at,
+  })
   jsonOut(ctx, got)
   return 0
 }
@@ -480,24 +513,32 @@ async function runtimeIntent(ctx) {
 function runtimeStatus(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man runtime status')
-  jsonOut(ctx, runtime.status(runtimeOf(ctx), { now: ctx.now }))
+  const where = runtimeOf(ctx)
+  jsonOut(ctx, runtime.adjudicate(runtime.readIntents(homeOf(ctx), where.owner, ctx.now).items, {
+    soul: where.owner, now: ctx.now,
+  }))
   return 0
 }
 
-function conversationStart(ctx) {
+async function conversationStart(ctx) {
   const { words, flags } = split(ctx.rest, { names: ['to'], bools: ['json'] })
   const text = words.join(' ').trim()
   if (!text || !arg(flags, 'to')) throw new Error('用法：agent-man conversation start "<正文>" --to <一个灵魂>')
   const to = idsOf(arg(flags, 'to'))
   if (to.length !== 1) throw new Error('新对话只能有一个收信人：--to <灵魂>')
-  jsonOut(ctx, runtime.adjudicate(runtimeOf(ctx), { to: to[0], text, at: ctx.now }))
+  const where = runtimeOf(ctx)
+  jsonOut(ctx, await runtime.send(homeOf(ctx), {
+    from: where.owner, to: to[0], text, at: ctx.now,
+  }))
   return 0
 }
 
 function conversationCurrent(ctx) {
   const { words, flags } = split(ctx.rest, { bools: ['json'] })
   noWords(words, 'agent-man conversation current [--json]')
-  const got = runtime.conversations(homeOf(ctx), { owner: runtimeOf(ctx).owner, now: ctx.now })
+  const where = runtimeOf(ctx)
+  const root = path.join(homeOf(ctx), 'soul', where.owner, 'runtime', 'conversations.json')
+  const got = readCurrentConversation(root)
   jsonOut(ctx, got)
   return 0
 }
@@ -507,11 +548,13 @@ async function conversationEnd(ctx) {
   const id = words.join(' ').trim()
   if (!id) throw new Error('用法：agent-man conversation end <conversationId> [--why "<理由>"]')
   const where = runtimeOf(ctx)
-  const got = runtime.readConversation(homeOf(ctx), id)
+  const got = runtime.getConversation(homeOf(ctx), id)
+  if (!got) throw new Error(`找不到对话 ${id}`)
   if (got.owner !== where.owner && where.actor !== 'boss') throw new Error('不能结束别人的对话')
-  const control = await runtime.set(where, { action: 'stop', why: arg(flags, 'why') ?? `结束对话 ${id}`, at: ctx.now })
-  const out = runtime.adjudicate(where, { action: 'stop', to: got.owner, conversationId: id, at: ctx.now })
-  jsonOut(ctx, { control, route: out })
+  const out = await runtime.closeConversation(homeOf(ctx), id, {
+    at: ctx.now, why: arg(flags, 'why') ?? `结束对话 ${id}`,
+  })
+  jsonOut(ctx, out)
   return 0
 }
 

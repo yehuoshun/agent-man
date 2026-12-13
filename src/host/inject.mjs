@@ -71,6 +71,36 @@ export function compose({ blocks, budget } = {}) {
   return { text, used: cost(text), budget: cap, dropped, warnings }
 }
 
+export const RUNTIME_SLOTS = Object.freeze(['self', 'private', 'shared', 'relationships', 'affect', 'mail'])
+
+// 多灵魂装配单独留六个隔离段；不把私有内容混进旧版 situation/soul 的渲染里。
+export function composeRuntime({ sections, budget } = {}) {
+  const source = sections && typeof sections === 'object' ? sections : {}
+  const blocks = RUNTIME_SLOTS.map((name) => {
+    const value = source[name]
+    return { name, text: typeof value === 'string' ? value : value?.text }
+  })
+  return composeOrdered({ blocks, budget })
+}
+
+function composeOrdered({ blocks, budget }) {
+  const cap = finiteOr(budget, INJECT_BUDGET)
+  const dropped = []
+  const warnings = []
+  let text = ''
+  for (const block of blocks) {
+    const body = typeof block.text === 'string' ? block.text.trim() : ''
+    if (body === '') continue
+    const next = text === '' ? body : `${text}${GAP}${body}`
+    if (cost(next) > cap) {
+      dropped.push({ name: block.name, reason: 'budget', used: cost(next), budget: cap })
+      warnings.push(`! ${block.name} 段放不进总预算 ${round(cap)}：整段丢弃`)
+      continue
+    }
+    text = next
+  }
+  return { text, used: cost(text), budget: cap, dropped, warnings }
+}
 // 处境块在注入里的那一格（design §9 / §15.2）：处境正文的 550 + 零件答话的 120。
 // 两笔在配置里分开记（inject.situation / inject.parts），但屏上是同一块——
 // 「建议」段就排在处境正文后面，所以这一块的槽位是两者之和，而不是把零件塞进处境那一格。
