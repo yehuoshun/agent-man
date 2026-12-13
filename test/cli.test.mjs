@@ -1069,3 +1069,35 @@ test('soul show 把推断的段标 ~、人工补过的段标 *，与末行的「
   assert.match(got.out, /\n {2}\* 不铺垫、不总结。/)
   assert.match(got.out, /\n~ 1 处推断/)
 })
+
+test('处境屏的 at 就是钉死的 now：换成对象入参也不许把 now 丢掉', async () => {
+  const one = box()
+  const got = await cli(one, ['context', 'show', '--json'])
+  assert.equal(got.code, 0, got.err)
+  assert.equal(JSON.parse(got.out).at, one.now, 'situation 收了对象当第一参数时，第二个位置的 now 也不许被吞')
+})
+
+test('命名灵魂写命令不建根 events：私有账落在 soul/<名字>/private 下', async () => {
+  const one = box()
+  const wrote = await cli(one, ['event', 'add', 'alice 的一句', '--imp', '2'], { AGENT_MAN_SOUL: 'alice' })
+  assert.equal(wrote.code, 0, wrote.err)
+  assert.equal(fs.existsSync(path.join(one.dir, 'events')), false, '绑定了灵魂就不该再写旧根 events')
+  assert.equal(fs.existsSync(path.join(one.dir, 'soul', 'alice', 'private', 'events')), true)
+  const bare = await cli(one, ['event', 'add', '没绑灵魂的一句'])
+  assert.equal(bare.code, 0, bare.err)
+  assert.equal(fs.existsSync(path.join(one.dir, 'events')), true, '没绑灵魂才回落旧根布局')
+})
+
+test('一个灵魂的私有账另一个灵魂读不到：bob 看不见 alice 刚写的那句', async () => {
+  const one = box()
+  const wrote = await cli(one, ['event', 'add', 'alice 只对她说', '--imp', '3'], { AGENT_MAN_SOUL: 'alice' })
+  assert.equal(wrote.code, 0, wrote.err)
+  const mine = await cli(one, ['event', 'ls'], { AGENT_MAN_SOUL: 'alice' })
+  assert.equal(mine.code, 0, mine.err)
+  assert.match(mine.out, /alice 只对她说/)
+  const others = await cli(one, ['event', 'ls'], { AGENT_MAN_SOUL: 'bob' })
+  assert.equal(others.code, 0, others.err)
+  assert.match(others.out, /（空）/)
+  assert.match((await cli(one, ['memory', 'ls'], { AGENT_MAN_SOUL: 'bob' })).out, /（空）/)
+  assert.match((await cli(one, ['rule', 'ls'], { AGENT_MAN_SOUL: 'bob' })).out, /（空）/)
+})
