@@ -17,7 +17,8 @@ import { record } from './trace.mjs'
 // render 由调用方注入（CLI 传 view 的 renderDigest）：digest 依赖 view 是反向依赖（design §7 的方向），
 // 而"怎么排字"本来就不是巩固这一层该知道的事。
 export async function run(opts = {}) {
-  const dir = requireHome(opts.home)
+  const ctx = typeof opts.home === 'string' ? opts.home : opts.home
+  const dir = requireHome(ctx)
   const at = nowOf(opts.now)
   const cap = budgetOf(opts.budget)
   const render = opts.render
@@ -28,7 +29,7 @@ export async function run(opts = {}) {
   const say = typeof opts.say === 'function' ? opts.say : (line) => { process.stdout.write(line) }
   const warn = typeof opts.warn === 'function' ? opts.warn : (line) => { process.stderr.write(line) }
 
-  const built = build({ home: dir, now: at, budget: cap })
+  const built = build({ home: ctx, now: at, budget: cap })
   const text = render({
     header: built.header,
     body: built.body,
@@ -52,12 +53,12 @@ export async function run(opts = {}) {
     }
   } else {
     if (target !== null) written = await writeOut(target, text)
-    seen = retell({ home: dir, now: at, ids: built.retell })
+    seen = retell({ home: ctx, now: at, ids: built.retell })
     // 没记上的每一条都说出来：seen 少一次不会报错，只会让"我说过几次"慢慢变成假话。
     for (const miss of seen.skipped) warnings.push(`! ${miss.id} 没记进 seen：${miss.why}`)
     for (const miss of seen.failed) warnings.push(`! ${miss.id} 记账失败：${miss.why}`)
     // 规矩的复述账走它自己的写入路径（没有版本链，一个 id 一行），失败同样要说出来。
-    const rulesSeen = markRulesSeen(dir, { ids: built.retellRules, at })
+    const rulesSeen = markRulesSeen(ctx, { ids: built.retellRules, at })
     for (const miss of rulesSeen.skipped) warnings.push(`! 规矩 ${miss.id} 没记进 seen：${miss.why}`)
     for (const miss of rulesSeen.failed) warnings.push(`! 规矩 ${miss.id} 记账失败：${miss.why}`)
     markedRules = rulesSeen.marked
