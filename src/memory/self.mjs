@@ -5,7 +5,7 @@ import { SELF_MAX, cost, dayKey } from '../core/index.mjs'
 import { ensure, writeAtomic } from '../store/index.mjs'
 import { contextOf, privateFile, readableSelf } from '../soul/index.mjs'
 
-import { nowOf, requireHome } from './shape.mjs'
+import { nowOf } from './shape.mjs'
 
 // 自我块（design §4）：一份纯文本 self.md，不分片、不带 id、不做版本。
 // 它记的不是"发生过什么"，而是"我现在是谁"——那种东西一变，旧版本就没有保留价值，
@@ -24,17 +24,16 @@ export function selfFile(home, { write = false } = {}) {
 function writableSelf(home) {
   const ctx = contextOf(home)
   if (ctx.owner === null) return path.join(ctx.home, 'self.md')
-  return readableSelf(ctx.home, ctx.owner).legacy
-    ? path.join(ctx.home, 'soul', ctx.owner, 'self.md')
-    : readableSelf(ctx.home, ctx.owner).path
+  return path.join(ctx.home, 'soul', ctx.owner, 'self.md')
 }
 
 // 读：没有这个文件是正常状态（还没写过自我块），返回空文本而不是抛。
 // cost 用 core 的真算（全角 1.0 / 半角 0.28），不在这里另留一个字面量口径。
 // updatedAt 取文件 mtime：要不要显示"上次改是什么时候"是 view 的事，这里只如实交出。
 export function readSelf(home) {
-  const dir = requireHome({ home })
-  const file = selfFile(dir)
+  const ctx = contextOf(home)
+  const dir = ctx.home
+  const file = selfFile(ctx)
   const stat = fs.statSync(file, { throwIfNoEntry: false })
   const text = stat === undefined ? '' : fs.readFileSync(file, 'utf8')
   const used = cost(text)
@@ -53,12 +52,13 @@ export function readSelf(home) {
 // 返回里带 ok/status，是为了让 CLI 能一眼分辨"写进去了"与"抛了"；
 // 超预算一律抛出（退出码 2 由 CLI 决定，不由这一层决定）。
 export async function setSelf(home, text, opts = {}) {
-  const dir = requireHome({ home })
+  const ctx = contextOf(home)
+  const dir = ctx.home
   const body = normalize(text, 'setSelf')
   const used = budgetOf(body, 'setSelf')
   ensure(dir)
-  const before = readSelf(dir)
-  await writeAtomic(selfFile(dir), body)
+  const before = readSelf(ctx)
+  await writeAtomic(selfFile(ctx, { write: true }), body)
   // now 在这里用不上：这份文本没有自己的 at，时间只体现在文件的 mtime 上。
   return { status: 'set', cost: used, limit: SELF_MAX, was: before.cost }
 }
@@ -67,7 +67,8 @@ export async function setSelf(home, text, opts = {}) {
 // 同一天接着写就不再重复加标题——一天里写三段自我更新，标三个一样的日期没用。
 // 追加后超预算同样拒绝，并把"写下去会是多少"说清楚：让人知道要删的是哪里。
 export async function appendSelf(home, text, opts = {}) {
-  const dir = requireHome({ home })
+  const ctx = contextOf(home)
+  const dir = ctx.home
   const input = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const body = normalize(text, 'appendSelf')
   if (body.trim() === '') {
@@ -76,7 +77,7 @@ export async function appendSelf(home, text, opts = {}) {
   // 日界跟着配置走（design §15 的 clock.dayStart）：自己算一份 00:00 就成了第二个解释器，
   // 凌晨写下的那一段会归到前一天，跟事件分片名对不上。
   const header = `## ${dayKey(nowOf({ now: input.now }), { dayStart: input.dayStart ?? 0 })}`
-  const before = readSelf(dir)
+  const before = readSelf(ctx)
   // 末尾那个换行会 split 出一个空串，所以只看非空行；判断"今天这段是不是已经开着"要看
   // 最后一个 `## ` 标题，而不是最后一行——最后一行通常是正文，正文永远不等于标题。
   const lines = before.text.split('\n').filter((line) => line.trim() !== '')
@@ -87,7 +88,7 @@ export async function appendSelf(home, text, opts = {}) {
   const next = before.text.trim() === '' ? block : `${before.text.replace(/\n+$/, '')}\n\n${block}`
   const used = budgetOf(next, 'appendSelf')
   ensure(dir)
-  await writeAtomic(selfFile(dir), next)
+  await writeAtomic(selfFile(ctx, { write: true }), next)
   return {
     status: needsHeader ? 'appended' : 'appended-same-day',
     cost: used,

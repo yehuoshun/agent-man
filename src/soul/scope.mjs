@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { appendJsonl, readJsonl } from '../store/index.mjs'
+import { appendJsonl, metaFile, readJsonl } from '../store/index.mjs'
 import { dayKey, monthKey } from '../core/index.mjs'
 import { dir } from './store.mjs'
 
@@ -17,15 +17,18 @@ const FILES = Object.freeze({
 // 显式上下文缺省 owner=default，所有新写只进 scope，绝不靠伪造 home 换目录。
 export function contextOf(input) {
   if (typeof input === 'string') {
-    if (input.trim() === '') throw new TypeError('数据目录 home 不能为空')
+    if (input.trim() === '') throw new TypeError('需要一个数据目录：home 不能为空')
     return { home: input.trim(), owner: null }
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new TypeError('运行上下文必须是 home 字符串或 { home, owner }')
+    throw new TypeError('运行上下文需要一个数据目录：home 必须是字符串或 { home, owner }')
   }
   const home = typeof input.home === 'string' ? input.home.trim() : ''
-  if (home === '') throw new TypeError('运行上下文需要非空 home')
-  const owner = path.basename(dir(home, input.owner ?? 'default'))
+  if (home === '') throw new TypeError('运行上下文需要非空 home（ctx.home 需要一个数据目录）')
+  // { home } 是旧调用的对象形态，继续落旧根；只有明确给 owner 才进入私有 scope。
+  const owner = input.owner === undefined || input.owner === null
+    ? null
+    : path.basename(dir(home, input.owner))
   return { ...input, home, owner }
 }
 
@@ -69,6 +72,14 @@ export function readableAffectData(input, at) {
   const current = affectDataFile(ctx, at)
   if (ctx.owner !== 'default' || fs.existsSync(current)) return current
   return path.join(ctx.home, 'state', `affect-${monthKey(at)}.jsonl`)
+}
+
+export function affectMetaFile(input, { write = false } = {}) {
+  const ctx = contextOf(input)
+  if (ctx.owner === null) return metaFile(ctx.home)
+  const current = path.join(scopePath(ctx.home, ctx.owner, 'affect'), path.basename(metaFile(ctx.home)))
+  if (!write && ctx.owner === 'default' && !fs.existsSync(current)) return metaFile(ctx.home)
+  return current
 }
 
 export function affectDataShards(input) {

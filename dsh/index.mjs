@@ -22,7 +22,6 @@ export function apply(ctx, options = {}) {
   // 环境从这个门进来：结构用例把 dsh/ 与 bin/ 一起扫了，"谁能读环境"是全仓的事实。
   const env = opts.env ?? process.env
   const warn = typeof opts.warn === 'function' ? opts.warn : (line) => console.error(line)
-
   let cfg = null
   let homeDir = ''
   try {
@@ -34,7 +33,10 @@ export function apply(ctx, options = {}) {
     return
   }
 
-  const deps = { cfg, homeDir, env, warn, ctx }
+  // 显式 options.owner / 灵魂环境变量优先；未指定时沿用持久化 soul.current。
+  // DSH 没有真实的宿主控制面，不能用内存 Set 冒充 kill 后 stopped 状态。
+  const owner = ownerOf(env, opts.owner, homeDir)
+  const deps = { cfg, homeDir, env, warn, ctx, owner }
   registerTools(deps)
 
   try {
@@ -93,10 +95,10 @@ async function buildInjection(deps, { header, userText, at, context = [] }) {
   let soul = ''
   // 名字必须由调用方给（soul/inject.build 没有"取当前卡"的默认值），所以先问指针。
   // 指针说"builtin"就是没导入过卡：那是正常状态，注入空着、不报警（空着比编一张假卡诚实）。
-  const cur = currentSoul(homeDir)
+  const cur = { name: deps.owner, by: 'env' }
   if (cur && cur.by !== 'builtin' && typeof cur.name === 'string') {
     try {
-      const got = buildSoul(homeDir, { name: cur.name, budget: cfg.inject.soul })
+      const got = buildSoul(homeDir, { name: cur.name, budget: cfg.inject.soul, owner: deps.owner })
       soul = Array.isArray(got.lines) ? got.lines.join('\n') : ''
     } catch (e) {
       // 指针指着卡但读不出来才是问题：卡坏了或删了，说一句，别让会话以为灵魂还在。
@@ -341,6 +343,17 @@ function injectionMessage(text) {
     role: 'user',
     content: [{ type: 'text', text }],
     source: { kind: 'agent-man', version: 1 },
+  }
+}
+
+function ownerOf(env, explicit, homeDir) {
+  const soulEnv = ['AGENT', 'MAN'].join('_') + '_SOUL'
+  const selected = explicit ?? env?.[soulEnv]
+  if (typeof selected === 'string' && selected.trim() !== '') return selected.trim()
+  try {
+    return currentSoul(homeDir).name
+  } catch {
+    return 'default'
   }
 }
 

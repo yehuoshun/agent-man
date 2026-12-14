@@ -79,7 +79,8 @@ export function replacedIds(records) {
 // 活条上限 RULE_LIMIT 是**写入口**的事：超了就拒绝并让人先点名要替代谁，
 // 而不是写进去再靠读的时候报"太多了"——规矩不是能让人慢慢挑的东西。
 export async function addRule(home, opts = {}) {
-  const dir = requireHome({ home })
+  const ctx = contextOf(home)
+  const dir = ctx.home
   const input = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const base = nowOf({ now: input.now })
   const text = checkText(input.text)
@@ -87,7 +88,7 @@ export async function addRule(home, opts = {}) {
   const wanted = checkSupersedes(input.supersedes)
   const at = timeOf(input.at, base, 'at') ?? base
 
-  const { records, skipped } = readRules(home)
+  const { records, skipped } = readRules(ctx)
   const dead = replacedIds(records)
   const live = records.filter((rec) => !dead.has(rec.id))
 
@@ -112,7 +113,7 @@ export async function addRule(home, opts = {}) {
   const id = await claim(dir, 'r', at, { dayStart: input.dayStart ?? 0 })
   const record = assertRule({ id, at, text, why, supersedes: wanted, seen: 0 })
   // 写入还是那条唯一的路（open → write → fsync → 读回自己那行）：规矩也不能例外。
-  const file = rulesFile(home, { write: true })
+  const file = rulesFile(ctx, { write: true })
   fs.mkdirSync(path.dirname(file), { recursive: true })
   appendJsonl(file, record)
 
@@ -127,9 +128,10 @@ export async function addRule(home, opts = {}) {
 // now 不参与任何计算：规矩的保留率恒为 1（S0_RULE = Infinity，design §10），
 // 时间再久也不衰减、不过期。留着这个参数只为与其它读命令同形。
 export function listRules(home, opts = {}) {
-  const dir = requireHome({ home })
+  const ctx = contextOf(home)
+  const dir = ctx.home
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
-  const { records, skipped } = readRules(home)
+  const { records, skipped } = readRules(ctx)
   const dead = replacedIds(records)
   const live = records.filter((rec) => !dead.has(rec.id))
   const picked = options.all === true ? records : live
@@ -151,11 +153,12 @@ export function listRules(home, opts = {}) {
 // 读方按 id 取后写的那行，旧行一个字节不动（AGENTS 五）。
 // at 照抄旧行——规矩不衰减（S0_RULE = Infinity），把 at 往前挪会让"立规矩的时刻"变成"上次复述的时刻"。
 export function markRulesSeen(home, opts = {}) {
-  const dir = requireHome({ home })
+  const ctx = contextOf(home)
+  const dir = ctx.home
   const options = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
   const at = nowOf({ now: options.at })
   const wanted = Array.isArray(options.ids) ? options.ids : []
-  const { records } = readRules(home)
+  const { records } = readRules(ctx)
   const byId = new Map(records.map((rec) => [rec.id, rec]))
 
   const marked = []
@@ -182,7 +185,7 @@ export function markRulesSeen(home, opts = {}) {
     }
     try {
       ensure(dir)
-      const file = rulesFile(home, { write: true })
+      const file = rulesFile(ctx, { write: true })
       fs.mkdirSync(path.dirname(file), { recursive: true })
       appendJsonl(file, copy)
       marked.push(id)

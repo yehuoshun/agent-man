@@ -6,6 +6,7 @@ import {
   DEFAULT_WINDOW_DAYS, DIGEST_BUDGET, SECTION_ITEMS_MAX, clock, cost, dayKey,
   now as coreNow, rel,
 } from '../core/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { events, listRules, ls as memoryLs } from '../memory/index.mjs'
 import { atOf, fit, idOf, rank, textOf } from '../recall/index.mjs'
 
@@ -54,14 +55,15 @@ function headerOf(form, counts) {
 // build({home,now,budget}) → 一屏摘要的选段结果，外加"为什么少了东西"的全部理由。
 // 纯读：同一个数据目录连调两次，除内存里的对象外什么都不变。
 export function build(opts = {}) {
-  const dir = requireHome(opts.home)
+  const ctx = contextOf(typeof opts.home === 'string' ? opts : opts.home)
+  const dir = ctx.home
   const at = nowOf(opts.now)
   const cap = budgetOf(opts.budget)
   const from = at - DEFAULT_WINDOW_DAYS * DAY_MS
 
-  const scenes = readEvents(dir, at, from)
-  const facts = readConclusions(dir, at, from)
-  const rules = readLiveRules(dir, at)
+  const scenes = readEvents(ctx, at, from)
+  const facts = readConclusions(ctx, at, from)
+  const rules = readLiveRules(ctx, at)
 
   // 先排序再选：rank 只认分数、时间、id 三段，同一批数据换台机器次序也一样（design §5）。
   const sources = { memory: facts.items, rule: rules.items, event: scenes.items }
@@ -233,30 +235,31 @@ function warnOf(sceneBad, factBad) {
 
 // 情景与结论都只走 memory 门面：它替我们处理"按日分片跨天合读"、"同 id 多行取最新"、
 // "失效版本不出现"与坏行计数。digest 自己 listShards 一遍，等于把分片规则抄第二份。
-function readEvents(dir, at, from) {
-  const got = events(dir, { from, to: at })
+function readEvents(ctx, at, from) {
+  const got = events(ctx, { from, to: at })
   return { items: got.items, skipped: got.bad ?? 0 }
 }
 
 // 结论只走 memory 门面：它替我们处理"同 id 多行取最新"、"失效版本不出现"与坏行计数。
 // 窗口只卡下界：记录的 at 是"这条什么时候写下的"，不是"什么时候开始算数"（那是 from）。
 // 发号撞了同一毫秒时 add 会把 at 往后挪 1ms，卡上界就会让刚写下的结论在摘要里消失。
-function readConclusions(dir, at, from) {
-  const got = memoryLs({ since: from }, { home: dir, now: at })
+function readConclusions(ctx, at, from) {
+  const got = memoryLs({ since: from }, { ...ctx, now: at })
   return { items: got.items, skipped: got.skipped ?? 0 }
 }
 
 // 规矩只走 memory 门面：它替我们处理"被取代的旧条不算活条"与坏行计数。
 // 规矩不按窗口截（S0_RULE = Infinity，design §10）：立了三个月的规矩今天仍然作数。
-function readLiveRules(dir, at) {
-  const got = listRules(dir, { now: at })
+function readLiveRules(ctx, at) {
+  const got = listRules(ctx, { now: at })
   return { items: got.items, skipped: got.skipped ?? 0 }
 }
 
 // home / now / budget 的解析只写这一份：run 与 build 必须同一套口径。
 // 抄第二份的后果是"CLI 觉得是 1200、build 觉得是 NaN"，而 NaN 不报错，只会让预算失效。
 export function requireHome(home) {
-  const dir = typeof home === 'string' ? home.trim() : ''
+  const raw = typeof home === 'string' ? home : home && typeof home === 'object' ? home.home : ''
+  const dir = typeof raw === 'string' ? raw.trim() : ''
   if (dir === '') {
     throw new Error('digest 需要一个数据目录：home 为空（应由调用方从 AGENT_MAN_HOME 解析）')
   }

@@ -8,6 +8,8 @@ import * as memory from '../memory/index.mjs'
 import * as mind from '../mind/index.mjs'
 import * as parts from '../parts/index.mjs'
 import * as soulCards from '../soul/index.mjs'
+import * as runtime from '../runtime/index.mjs'
+import { listShared, revoke, share } from '../soul/index.mjs'
 import { home } from '../store/index.mjs'
 import { item as record, list as records, renderDigest, renderScreen } from '../view/index.mjs'
 
@@ -30,6 +32,28 @@ export const TABLE = new Map([
   ['soul show', guard(soulShow)],
   ['soul check', guard(soulCheck)],
   ['soul import', guard(soulImport)],
+
+  // 多灵魂分享与运行控制：所有跨主体参数必须显式给出，避免依赖当前指针。
+  ['share', guard(shareAdd)],
+  ['share add', guard(shareAdd)],
+  ['share ls', guard(shareLs)],
+  ['share revoke', guard(shareRevoke)],
+  ['mail', guard(mailSend)],
+  ['mail send', guard(mailSend)],
+  ['mail ls', guard(mailLs)],
+  ['inbox', guard(inboxLs)],
+  ['inbox read', guard(inboxRead)],
+  ['runtime', guard(runtimeSet)],
+  ['runtime continue', guard(runtimeContinue)],
+  ['runtime pause', guard(runtimePause)],
+  ['runtime stop', guard(runtimeStop)],
+  ['runtime kill', guard(runtimeKill)],
+  ['runtime resume', guard(runtimeResume)],
+  ['conversation', guard(conversationStart)],
+  ['conversation start', guard(conversationStart)],
+  ['conversation continue', guard(conversationContinue)],
+  ['conversation show', guard(conversationShow)],
+  ['conversation close', guard(conversationClose)],
 
   // 情景层：只记发生过的事，不改结论。
   ['event', guard(eventLs)],
@@ -157,7 +181,7 @@ export function doctor(ctx) {
   }
 
   if (!result.ok) {
-    ctx.err(`! ${bad} 项不合格：按上面的提示改，或把 AGENT_MAN_HOME 指到别处\n`)
+    ctx.err(`! ${bad} 项不合格：按上面的提示改，或把数据目录变量指到别处\n`)
     return 1
   }
   if (!on(flags, 'json')) ctx.out('  一切就绪\n')
@@ -329,9 +353,29 @@ function cutBy(items, limit) {
   return { items: items.slice(0, limit), cut: items.length - limit }
 }
 
-// 家目录只有一个来源（AGENT_MAN_HOME → ~/.agent-man）：每个 handler 都重写一遍只会分叉。
+// 家目录只有一个来源（数据目录环境变量 → ~/.agent-man）：每个 handler 都重写一遍只会分叉。
 function homeOf(ctx) {
   return home(ctx.env)
+}
+
+// 灵魂环境变量只影响新增多灵魂入口；旧命令仍保留裸 home/default 兼容。
+function ownerOf(ctx, explicit) {
+  const soulEnv = ['AGENT', 'MAN'].join('_') + '_SOUL'
+  return explicit ?? ctx.env?.[soulEnv] ?? 'default'
+}
+
+function runtimeFlags(ctx, names = ['soul', 'by', 'why', 'at', 'json']) {
+  return split(ctx.rest, { names, bools: ['json'] })
+}
+
+function requireFlag(flags, name) {
+  const value = arg(flags, name)
+  if (value === undefined || String(value).trim() === '') throw new Error(`--${name} 不能为空`)
+  return String(value).trim()
+}
+
+function inputAt(ctx, flags) {
+  return instant(ctx, arg(flags, 'at'), 'at') ?? ctx.now
 }
 
 // --json 的出口也只有一个：一行、不缩进、别的什么都不许混进 stdout（design §6）。
@@ -356,6 +400,177 @@ function cfgOf(ctx) {
 function rowsOf(ctx, items, kind, build) {
   const shaped = items.map((one) => build(one, ctx))
   return records(shaped, kind)
+}
+
+// ── 多灵魂分享 / 来信 / 运行 / 对话 ─────────────────────────────────────────
+function shareInput(ctx, flags) {
+  const from = requireFlag(flags, 'from')
+  const to = requireFlag(flags, 'to').split(',').map((one) => one.trim()).filter(Boolean)
+  const type = requireFlag(flags, 'type')
+  const id = requireFlag(flags, 'id')
+  return { from, to, type, id, by: arg(flags, 'by') ?? 'boss', authorized: on(flags, 'authorized'),
+    at: inputAt(ctx, flags), supersedes: arg(flags, 'supersedes') }
+}
+
+async function shareAdd(ctx) {
+  const { flags, words } = split(ctx.rest, {
+    names: ['from', 'to', 'type', 'id', 'by', 'at', 'supersedes'], bools: ['authorized', 'json'],
+  })
+  noWords(words, 'agent-man share add --from A --to B --type event --id ID [--by A|boss --authorized]')
+  const got = await share(homeOf(ctx), shareInput(ctx, flags))
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已分享 ${got.id}（${got.from} → ${got.to.join('、')}）\\n`)
+  return 0
+}
+
+function shareLs(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['for', 'by'], bools: ['json'] })
+  noWords(words, 'agent-man share ls --for OWNER [--by OWNER|boss]')
+  const owner = arg(flags, 'for') ?? ownerOf(ctx)
+  const got = listShared(homeOf(ctx), { for: owner, by: arg(flags, 'by') ?? owner })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else got.items.forEach((one) => ctx.out(`${one.id} ${one.from} → ${one.to.join('、')} ${one.type}\\n`))
+  return 0
+}
+
+function shareRevoke(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['for', 'id', 'by', 'from', 'to', 'at'], bools: ['json'] })
+  noWords(words, 'agent-man share revoke --for OWNER --id ID --by OWNER|boss --to OWNER')
+  const owner = requireFlag(flags, 'for')
+  const got = revoke(homeOf(ctx), { for: owner, id: requireFlag(flags, 'id'), by: requireFlag(flags, 'by'),
+    from: arg(flags, 'from'), to: [requireFlag(flags, 'to')], at: inputAt(ctx, flags) })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已撤回 ${got.id}\\n`)
+  return 0
+}
+
+async function mailSend(ctx) {
+  const { flags, words } = split(ctx.rest, {
+    names: ['from', 'to', 'text', 'reply-to', 'conversation', 'at', 'budget', 'max-turns', 'cost'], bools: ['json'],
+  })
+  const text = words.join(' ').trim() || requireFlag(flags, 'text')
+  const from = requireFlag(flags, 'from')
+  const to = requireFlag(flags, 'to')
+  const input = { from, to, text, at: inputAt(ctx, flags), replyTo: arg(flags, 'reply-to'),
+    conversationId: arg(flags, 'conversation') }
+  for (const [key, flag] of [['budget', 'budget'], ['maxTurns', 'max-turns'], ['cost', 'cost']]) {
+    if (arg(flags, flag) !== undefined) input[key] = numberOr(arg(flags, flag), flag)
+  }
+  const got = await runtime.send(homeOf(ctx), input)
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已发送 ${got.item.id}（${from} → ${to}，${got.route.state}）\\n`)
+  return 0
+}
+
+function mailLs(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['by'], bools: ['json'] })
+  noWords(words, 'agent-man mail ls --by boss')
+  const got = runtime.mailLedger(homeOf(ctx), { by: requireFlag(flags, 'by') })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else got.items.forEach((one) => ctx.out(`${one.id} ${one.from ?? ''} → ${one.to ?? ''} ${one.text ?? one.op}\\n`))
+  return 0
+}
+
+function inboxLs(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['for', 'by'], bools: ['json'] })
+  noWords(words, 'agent-man inbox [--for OWNER] [--by OWNER|boss]')
+  const owner = arg(flags, 'for') ?? ownerOf(ctx)
+  const got = runtime.inbox(homeOf(ctx), { for: owner, by: arg(flags, 'by') ?? owner })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else got.items.forEach((one) => ctx.out(`${one.id} ${one.from} → ${one.to} ${one.text}\\n`))
+  return 0
+}
+
+async function inboxRead(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['for', 'by', 'id', 'at'], bools: ['json'] })
+  noWords(words, 'agent-man inbox read --for OWNER --id MAIL --by OWNER')
+  const owner = requireFlag(flags, 'for')
+  const got = await runtime.markRead(homeOf(ctx), { for: owner, id: requireFlag(flags, 'id'),
+    by: requireFlag(flags, 'by'), at: inputAt(ctx, flags) })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已读 ${got.ref}\\n`)
+  return 0
+}
+
+async function runtimeAction(ctx, op, names = ['soul', 'by', 'why', 'at']) {
+  const { flags, words } = split(ctx.rest, { names, bools: ['json'] })
+  noWords(words, `agent-man runtime ${op} --soul OWNER --why "理由"`)
+  const soul = arg(flags, 'soul') ?? ownerOf(ctx)
+  const why = requireFlag(flags, 'why')
+  const input = { soul, why, at: inputAt(ctx, flags), by: arg(flags, 'by') }
+  const fn = op === 'kill' ? runtime.kill : op === 'resume' ? runtime.resume : runtime.intend
+  if (op !== 'kill' && op !== 'resume') input.intent = op
+  const got = await fn(homeOf(ctx), input)
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`${soul} ${op} → ${got.control.state}\\n`)
+  return 0
+}
+
+function runtimeSet(ctx) {
+  const { flags } = split(ctx.rest, { names: ['intent', 'soul', 'by', 'why', 'at'], bools: ['json'] })
+  return runtimeAction(ctx, requireFlag(flags, 'intent'))
+}
+
+function runtimeContinue(ctx) {
+  return runtimeAction(ctx, 'continue')
+}
+
+function runtimePause(ctx) {
+  return runtimeAction(ctx, 'pause')
+}
+
+function runtimeStop(ctx) {
+  return runtimeAction(ctx, 'stop')
+}
+
+function runtimeKill(ctx) {
+  return runtimeAction(ctx, 'kill', ['soul', 'by', 'why', 'at'])
+}
+
+function runtimeResume(ctx) {
+  return runtimeAction(ctx, 'resume', ['soul', 'by', 'why', 'at'])
+}
+
+async function conversationStart(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['soul', 'at', 'budget', 'max-turns'], bools: ['json'] })
+  noWords(words, 'agent-man conversation start --soul OWNER')
+  const input = { soul: arg(flags, 'soul') ?? ownerOf(ctx), at: inputAt(ctx, flags) }
+  if (arg(flags, 'budget') !== undefined) input.budget = numberOr(arg(flags, 'budget'), 'budget')
+  if (arg(flags, 'max-turns') !== undefined) input.maxTurns = numberOr(arg(flags, 'max-turns'), 'max-turns')
+  const got = await runtime.startConversation(ownerOf(ctx), input)
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已开始对话 ${got.id}（${got.soul}）\\n`)
+  return 0
+}
+
+async function conversationContinue(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['conversation', 'soul', 'at', 'cost'], bools: ['json'] })
+  noWords(words, 'agent-man conversation continue --conversation ID [--soul OWNER]')
+  const got = await runtime.continueConversation(ownerOf(ctx), { conversationId: requireFlag(flags, 'conversation'),
+    soul: arg(flags, 'soul'), at: inputAt(ctx, flags), cost: arg(flags, 'cost') === undefined ? undefined : numberOr(arg(flags, 'cost'), 'cost') })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`${got.conversationId} → ${got.state}\\n`)
+  return 0
+}
+
+function conversationShow(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['conversation'], bools: ['json'] })
+  noWords(words, 'agent-man conversation show --conversation ID')
+  const got = runtime.getConversation(ownerOf(ctx), requireFlag(flags, 'conversation'))
+  if (!got) return 1
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`${got.id} ${got.soul} ${got.endedAt ?? 'running'}\\n`)
+  return 0
+}
+
+async function conversationClose(ctx) {
+  const { flags, words } = split(ctx.rest, { names: ['conversation', 'why', 'at'], bools: ['json'] })
+  noWords(words, 'agent-man conversation close --conversation ID --why "理由"')
+  const got = await runtime.closeConversation(ownerOf(ctx), requireFlag(flags, 'conversation'),
+    { why: requireFlag(flags, 'why'), at: inputAt(ctx, flags) })
+  if (on(flags, 'json')) jsonOut(ctx, got)
+  else ctx.out(`已结束对话 ${got.id}\\n`)
+  return 0
 }
 
 // ── 情景层：event ──────────────────────────────────────────────────────────

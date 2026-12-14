@@ -83,8 +83,34 @@ export function revoke(home, input = {}) {
 function locate(home, from, type, rawId, originalAt) {
   const id = text(rawId, 'id')
   if (PRIVATE_TYPE[type]) {
-    const got = readPrivate(home, from, PRIVATE_TYPE[type], time(originalAt))
-    const found = got.items.find((one) => one.id === id)
+    const at = time(originalAt)
+    const got = readPrivate(home, from, PRIVATE_TYPE[type], at)
+    let found = got.items.find((one) => one.id === id)
+    if (!found && originalAt === undefined) {
+      const roots = [scopePath(home, from, 'private', type === 'event' ? 'events' : '')]
+      if (from === 'default') roots.push(path.join(home, type === 'event' ? 'events' : 'state'))
+      for (const root of roots) {
+        let names = []
+        try { names = fs.readdirSync(root) } catch (e) { if (e?.code !== 'ENOENT') throw e }
+        for (const name of names) {
+          if (!name.endsWith('.jsonl')) continue
+          const one = readJsonl(path.join(root, name)).items.find((row) => row.id === id)
+          if (one) { found = one; break }
+        }
+        if (found) break
+      }
+    }
+    if (!found && from === 'default' && originalAt === undefined) {
+      const root = path.join(home, type === 'event' ? 'events' : 'state')
+      let names = []
+      try { names = fs.readdirSync(root) } catch (e) { if (e?.code !== 'ENOENT') throw e }
+      for (const name of names) {
+        if (type === 'event' && !/^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)) continue
+        if (type !== 'event' && !new RegExp(`^${PRIVATE_TYPE[type]}-\\d{4}-\\d{2}\\.jsonl$`).test(name)) continue
+        const one = readJsonl(path.join(root, name)).items.find((row) => row.id === id)
+        if (one) { found = one; break }
+      }
+    }
     if (!found) throw new TypeError(`来源主体没有这条 ${type}：${id}，不能分享未持有记录`)
     return {
       scope: 'private',

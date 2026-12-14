@@ -10,6 +10,6 @@ export { build } from './inject.mjs'
 export {
   appendPrivate, auditFile, contextOf, privateDataFile, privateDataShards, privateFile,
   readPrivate, readableAffectData, readablePrivate, readablePrivateData, readableSelf, scopePath,
-  affectDataFile, affectDataShards,
+  affectDataFile, affectDataShards, affectMetaFile,
 } from './scope.mjs'
 export { listShared, revoke, share } from './share.mjs'

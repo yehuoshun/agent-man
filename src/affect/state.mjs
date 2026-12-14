@@ -1,7 +1,10 @@
 // state 是"此刻是多少"的唯一出口（design §14.6 / §14.11）：不存缓存值，读全量日志现算。
 // 存的是刺激与 override，四轴与标签全是派生物——删掉缓存不丢事实，重放同日志得同一数值。
+import fs from 'node:fs'
+import path from 'node:path'
 import { AFFECT_HYST, AFFECT_STIM_PER_HOUR, now } from '../core/index.mjs'
-import { metaFile, readJson, stateFile, writeAtomic } from '../store/index.mjs'
+import { readJson, writeAtomic } from '../store/index.mjs'
+import { affectMetaFile, contextOf } from '../soul/index.mjs'
 import { AXES, AXIS_NAMES, EMOTION_HALF, clampAxis, decayOffset, mergeOffset } from './decay.mjs'
 import { deadband, moodOf, persistent, respectBand, transient } from './label.mjs'
 import { appendOp, list, record, weightOf } from './stim.mjs'
@@ -309,7 +312,8 @@ function pickPeaks(raw) {
 
 // 状态文件里 affect 那一段（水位与冷却记录跟别的模块共用一个文件，只改自己这一格）。
 function loadMeta(homeDir, at) {
-  const doc = readJson(metaFile(homeDir))
+  const ctx = contextOf(homeDir)
+  const doc = readJson(affectMetaFile(ctx))
   if (doc === null) return { doc: null, bad: false, at: null, peaks: emptyPeaks(), mood: null }
   if (doc.__bad === true) return { doc: null, bad: true, at: null, peaks: emptyPeaks(), mood: null }
   const affect = doc && typeof doc.affect === 'object' && doc.affect !== null ? doc.affect : {}
@@ -339,7 +343,9 @@ async function syncPeaks(homeDir, snap, { forgetMood = false } = {}) {
   else affect.mood = mood
   affect.at = snap.at
   const text = JSON.stringify({ ...(meta.doc ?? {}), affect }, null, 2)
-  await writeAtomic(metaFile(homeDir), `${text}\n`)
+  const file = affectMetaFile(homeDir, { write: true })
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  await writeAtomic(file, `${text}\n`)
   return { saved: true, why: '' }
 }
 

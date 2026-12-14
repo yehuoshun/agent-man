@@ -2,6 +2,7 @@
 // 记忆体在 state/notes-<月>.jsonl，只追加 add / take / drop，当前有哪些活便条靠折叠现算。
 import { NOTE_TTL, jaccard, now, tokens } from '../core/index.mjs'
 import { claim } from '../store/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { appendOp, fold, readOps } from './ledger.mjs'
 import { atOf, gate, optsOf, textOf, timeOf, ttlOf } from './shape.mjs'
 
@@ -11,6 +12,7 @@ const KIND = 'notes'
 const CLOSED = new Set(['take', 'drop'])
 
 export async function add(homeDir, input, extra) {
+  const ctx = contextOf(homeDir)
   const opts = optsOf(input, extra)
   const at = atOf(opts)
   const text = textOf(opts.text, '便条内容')
@@ -20,18 +22,19 @@ export async function add(homeDir, input, extra) {
   const ttl = ttlOf(opts.ttl)
   // 字段顺序照 design §4：op, id, at, text, trigger, when, ttl；没有 when 就不写这一格。
   // 校验排在抢号之后没关系：真被拒也只是一枚空号，不影响唯一性，而重号才是致命的。
-  const id = await claim(homeDir, 'n', at, { dayStart: opts.dayStart ?? 0 })
+  const id = await claim(ctx.home, 'n', at, { dayStart: opts.dayStart ?? 0 })
   const rec = { op: 'add', id, at, text, trigger }
   if (when !== undefined) rec.when = when
   rec.ttl = ttl
-  return appendOp(homeDir, KIND, gate(KIND, rec))
+  return appendOp(ctx, KIND, gate(KIND, rec))
 }
 
 // ls：从流水账折出当前活便条。过期与坏行都要计数交回去——
 // 安静地少一条，正是"静默丢弃"要防的事（AGENTS 二·2）。
 export function list(homeDir, { now: nowTs } = {}) {
+  const ctx = contextOf(homeDir)
   const at = Number.isFinite(nowTs) ? nowTs : now()
-  const { ops, bad } = readOps(homeDir, KIND)
+  const { ops, bad } = readOps(ctx, KIND)
   const folded = fold(ops, CLOSED)
   const items = []
   let expired = 0

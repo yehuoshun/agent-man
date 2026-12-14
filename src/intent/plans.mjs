@@ -2,6 +2,7 @@
 // 必带 due、到点而不是靠触发——所以 plans 没有 match，日程不触发 cue（design §2）。
 import { now } from '../core/index.mjs'
 import { claim } from '../store/index.mjs'
+import { contextOf } from '../soul/index.mjs'
 import { appendOp, fold, readOps } from './ledger.mjs'
 import { atOf, gate, optsOf, textOf, timeOf } from './shape.mjs'
 
@@ -10,6 +11,7 @@ const CLOSED = new Set(['done', 'drop'])
 const DAY_MS = 24 * 60 * 60 * 1000 // 单位换算，不是 §10 的调参常数
 
 export async function add(homeDir, input, extra) {
+  const ctx = contextOf(homeDir)
   const opts = optsOf(input, extra)
   const at = atOf(opts)
   const text = textOf(opts.text, '日程内容')
@@ -18,18 +20,19 @@ export async function add(homeDir, input, extra) {
   if (due === undefined) {
     throw new Error('日程要给 due：2026-11-20 09:00 / 明天 9:00 / 3d 都行，缺了就不叫日程')
   }
-  const id = await claim(homeDir, 'p', at, { dayStart: opts.dayStart ?? 0 })
+  const id = await claim(ctx.home, 'p', at, { dayStart: opts.dayStart ?? 0 })
   const rec = { op: 'add', id, at, text, due }
-  return appendOp(homeDir, KIND, gate(KIND, rec))
+  return appendOp(ctx, KIND, gate(KIND, rec))
 }
 
 // ls：折叠出未完成项，due 过的标 late（渲染交 view，这里只给数据）。
 export function list(homeDir, { now: nowTs, days } = {}) {
+  const ctx = contextOf(homeDir)
   const at = Number.isFinite(nowTs) ? nowTs : now()
   // days 是"往后看几天"；不给就不设窗口——日程本来没几条，藏掉三个月后的那一条
   // 正是"静默丢弃"要防的事，所以窗口外的不丢，改成计数（later）。
   const horizon = Number.isFinite(days) && days >= 0 ? at + days * DAY_MS : Infinity
-  const { ops, bad } = readOps(homeDir, KIND)
+  const { ops, bad } = readOps(ctx, KIND)
   const folded = fold(ops, CLOSED)
   const items = []
   let later = 0
