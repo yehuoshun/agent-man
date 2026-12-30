@@ -218,8 +218,10 @@ test('零件根本没起来判 missing，不冤枉成「崩了」；cmd.exe 的�
   assert.equal(r.code, 1)
   assert.equal(r.status, 'missing', '它压根没跑起来，不是跑起来以后崩了')
   assert.match(r.why, /起不来/)
-  // cmd.exe 用系统 OEM 代码页写中文，按 UTF-8 读只会是一串 U+FFFD：得退回 GBK 再解一次。
-  assert.match(r.err, /不是内部或外部命令/)
+  // cmd.exe 用系统 OEM 代码页写报错，中文机器上是 GBK，按 UTF-8 读只会是一串 U+FFFD：
+  // 得退回 GBK 再解一次；英文 runner 吐的是 ASCII，本来就能直接读。
+  // 报错措辞随系统语言变，中文「不是内部或外部命令」和英文 is not recognized ... 都得认。
+  assert.match(r.err, /不是内部或外部命令|is not recognized as an internal or external command/i)
   assert.equal(r.err.includes('\ufffd'), false, 'stderr 还是乱码：GBK 没解出来')
 })
 
