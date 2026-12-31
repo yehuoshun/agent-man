@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import {
@@ -663,34 +664,43 @@ const RETRY_DELAY_MAX = 225 // ms，上限
 const RETRY_ATTEMPTS = 6
 
 async function writeTextAtomic(file, text) {
-  const tmp = `${file}.tmp`
-  // 数据目录还不存在时，写配置**顺手把它建出来**：config.json 就住在数据目录里，
-  // 新机器上第一件事就是 `config set`，那时还没有人跑过 ensure()。报 ENOENT 栈不是帮忙。
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const fd = fs.openSync(tmp, 'w')
+  // 首次写入时建数据目录；临时文件与目标同目录，保证可原子替换。
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${randomUUID()}.tmp`
+  // 独占创建失败就退出，不能写入或清理不属于自己的路径。
+  const fd = fs.openSync(tmp, 'wx', 0o600)
   try {
-    fs.writeSync(fd, text)
-    fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
-
-  let wait = RETRY_DELAY
-  for (let attempt = 1; attempt <= RETRY_ATTEMPTS; attempt += 1) {
     try {
-      fs.renameSync(tmp, file)
-      return file
-    } catch (e) {
-      const code = e && e.code ? e.code : ''
-      if (!RETRY_CODES.has(code) || attempt === RETRY_ATTEMPTS) {
-        // 内容留在 tmp 里：失败时最要紧的是别把要写的东西也丢了。
-        throw new Error(`原子写失败：${file}（${code || String(e)}），内容在 ${tmp}`)
-      }
-      await sleep(wait)
-      wait = Math.min(wait * 2, RETRY_DELAY_MAX)
+      fs.writeFileSync(fd, text, 'utf8')
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
     }
+
+    let wait = RETRY_DELAY
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        fs.renameSync(tmp, file)
+        return file
+      } catch (e) {
+        const code = e?.code
+        if (!RETRY_CODES.has(code) || attempt >= RETRY_ATTEMPTS) {
+          throw new Error(`原子写失败：${file}（${code || String(e)}）`, { cause: e })
+        }
+        await sleep(wait)
+        wait = Math.min(wait * 2, RETRY_DELAY_MAX)
+      }
+    }
+  } catch (e) {
+    try {
+      fs.unlinkSync(tmp)
+    } catch (cleanup) {
+      if (cleanup?.code !== 'ENOENT') {
+        throw new AggregateError([e, cleanup], `${e.message}；临时文件清理失败：${tmp}（${cleanup.code}）`)
+      }
+    }
+    throw e
   }
-  return file
 }
 
 function renderRows(rows, file) {

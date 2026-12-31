@@ -280,6 +280,60 @@ test('原子写不留 .tmp，落盘内容能被 load 原样读回', async (t) =>
   assert.ok(text.includes('\n  "soul"'), '要两空格缩进')
 })
 
+test('配置写入独占创建临时文件，遇到同名文件不覆盖也不清理', async (t) => {
+  const dir = home(t)
+  const before = writeConfig(dir, { version: 1 })
+  const open = fs.openSync
+  let occupied
+  t.mock.method(fs, 'openSync', (file, flags, ...args) => {
+    if (typeof file === 'string' && file.endsWith('.tmp') && !occupied) {
+      occupied = file
+      fs.writeFileSync(file, '别的写入者的数据')
+    }
+    return open(file, flags, ...args)
+  })
+  await assert.rejects(config.setKey(dir, 'soul.current', 'work'), { code: 'EEXIST' })
+  assert.equal(fs.readFileSync(occupied, 'utf8'), '别的写入者的数据')
+  assert.equal(fs.readFileSync(filePath(dir), 'utf8'), before)
+})
+
+test('配置替换遇到短暂占用时，两次写入仍各用自己的完整临时文件', async (t) => {
+  const dir = home(t)
+  const rename = fs.renameSync
+  const attempts = []
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    const value = JSON.parse(fs.readFileSync(from, 'utf8')).soul.current
+    attempts.push({ from, value })
+    if (attempts.length === 1) throw Object.assign(new Error('模拟占用'), { code: 'EBUSY' })
+    return rename(from, to)
+  })
+  const first = config.setKey(dir, 'soul.current', 'work')
+  const second = config.setKey(dir, 'soul.current', 'home')
+  await Promise.all([first, second])
+  assert.deepEqual(attempts.map(({ value }) => value), ['work', 'home', 'work'])
+  assert.notEqual(attempts[0].from, attempts[1].from)
+  assert.equal(attempts[0].from, attempts[2].from)
+  assert.equal(readConfig(dir).soul.current, 'work')
+  assert.deepEqual(fs.readdirSync(dir), ['config.json'])
+})
+
+for (const method of ['fsyncSync', 'renameSync']) {
+  test(`配置${method === 'fsyncSync' ? '同步' : '替换'}失败，保留原文件并清理本次临时文件`, async (t) => {
+    const dir = home(t)
+    const before = writeConfig(dir, { version: 1 })
+    t.mock.method(fs, method, () => { throw Object.assign(new Error('模拟写入失败'), { code: 'EIO' }) })
+    await assert.rejects(config.setKey(dir, 'soul.current', 'work'), /模拟写入失败|EIO/)
+    assert.equal(fs.readFileSync(filePath(dir), 'utf8'), before)
+    assert.deepEqual(fs.readdirSync(dir), ['config.json'])
+  })
+}
+
+test('配置落盘后不授予组或其他用户权限', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = home(t)
+  await config.setKey(dir, 'soul.current', 'work')
+  assert.equal(fs.statSync(filePath(dir)).mode & 0o077, 0)
+})
+
 test('坏文件上 set 不许覆盖别人的键', async (t) => {
   const dir = home(t)
   const before = writeConfig(dir, '{ "inject": oops }')
