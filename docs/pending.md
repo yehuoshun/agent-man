@@ -41,9 +41,11 @@
    只够 soul 时断言 `situation` 与 `recall` 都丢、各自 `! ` 带数值、soul 不动；
    每条都真跑 `cost()` 复核 `cost(text) <= inject.total`。
 
-7. **`audit timeline` 把便条与日程按 `at` 入窗**，而 §5 说便条按 `ttl`、日程按 `due` 截断，不该按窗口。
-   现在的实现是"窗口内看看发生了什么"，两种口径在边界上会不一样（45 天前写、下周到期的日程会消失）。
-   要做：先定 timeline 到底是"事件流"还是"处境快照"，再照口径改。
+7. ~~**`audit timeline` 把便条与日程按 `at` 入窗**~~ **已修口径（2027-01-01，提交见 log）**：定死 timeline 是
+   "按 `at` 的最近发生线"，不是处境快照——窗口对五类一起生效、便条/日程进线取 intent 折叠的当前活记录；
+   §5 的"按 `ttl` / `due` 截断"只约束 `note ls` / `plan ls` / 处境屏。45 天前写、下周到期的日程：
+   `plan ls` 看得见，默认 `audit timeline` 看不见，`--all` 才出现。只改 docs/design.md §5/§6、
+   docs/decisions.md 并补边界用例，不改运行行为。
 
 8. **`memory/query.mjs` 没把 `clock.dayStart` 传下去**。`store` 侧的 `listShards`/`shardSpan` 已经认
    `{dayStart}`，`memory.events()` 还没有这个入参 → 日界设在 04:00 时，`event list --from 00:30` 查不到当天 01:00 的事件。

@@ -217,6 +217,31 @@ test('timeline 默认只给窗口内的，给了 all 才把更早的也放进来
   })
 })
 
+test('timeline 与快照读法分工：45 天前写、下周到期的日程 ls 看得见，timeline 默认看不见、--all 看得到', async () => {
+  await inHome(async (home) => {
+    const old = NOW - (DEFAULT_WINDOW_DAYS + 15) * DAY
+    // 快照读法（§5）：窗口对便条与日程不生效——写下去多久都不该从 ls 里消失。
+    await plans.add(home, { text: '陪她看牙', due: NOW + 7 * DAY, at: old })
+    await notes.add(home, { text: '问她头痛好点没', trigger: '她提到加班', ttl: '300d', at: old })
+    const planLs = plans.list(home, { now: NOW })
+    assert.deepEqual(planLs.items.map((one) => one.text), ['陪她看牙'])
+    const noteLs = notes.list(home, { now: NOW })
+    assert.deepEqual(noteLs.items.map((one) => one.text), ['问她头痛好点没'])
+
+    // 最近发生线（§6）：timeline 按写下的 at 入窗，默认窗口里没有这两条。
+    const recent = timeline({ home, now: NOW })
+    assert.equal(recent.total, 0)
+    assert.equal(recent.since, NOW - DEFAULT_WINDOW_DAYS * DAY)
+
+    // --all 放开窗口：两条按写下的 at 排进来。
+    const full = timeline({ home, now: NOW, all: true })
+    assert.deepEqual(full.items.map((one) => `${one.kind}:${one.text}`), [
+      'note:问她头痛好点没',
+      'plan:陪她看牙',
+    ])
+  })
+})
+
 test('timeline 的 limit 只截显示条数，被截掉的用 total 说出来', async () => {
   await inHome(async (home) => {
     for (let i = 1; i <= 3; i += 1) seedEvent(home, { id: `e-${i}`, at: NOW - i * HOUR, text: `第 ${i} 件` })

@@ -124,8 +124,10 @@ $AGENT_MAN_HOME/                 # 默认 ~/.agent-man，AGENT_MAN_HOME 可覆�
 
 `seen` 只在 `digest` 把条目选进摘要那一刻 +1（**复述只发生在一处**）。
 读命令一律不写盘——一次性进程不做 write-on-read。
-`DEFAULT_WINDOW_DAYS` 只作用于情景层与结论层（防的是翻旧账）；便条与日程自带 `ttl` / `due`，
-不按窗口截断——"下下个月的体检"不该因为超出 30 天就从 `ls` 里消失。
+`DEFAULT_WINDOW_DAYS` 在"当前还有什么"的读法里只作用于情景层与结论层（防的是翻旧账）；
+便条与日程自带 `ttl` / `due`，不按窗口截断——"下下个月的体检"不该因为超出 30 天就从 `ls`
+或处境屏里消失。`audit timeline` 不是这种读法：它答"最近发生了什么"，五类一律按写下的
+`at` 入窗（见 §6）。
 
 "会忘"要看得见：`digest` 结尾打印最弱三条的 R 与被裁原因，`audit trace` 留档。
 
@@ -155,6 +157,9 @@ agent-man <其它名字> …               # PATH 上的 agent-man-<名字>（�
 资源无动作时等价 `ls`；`config` 裸命令等价 `config show`（它不是列表资源，没有 `ls`）。
 
 `audit timeline` 的窗口对五类一起生效（它答的是"最近发生了什么"），`--all` 才全量；
+便条与日程在时间线上取的是 intent 折叠出的**当前活记录**（已 `take`/`drop`/`done` 或过期的便条不在），
+窗口按写下的 `at` 截，不看 `ttl` / `due`——45 天前写下、下周到期的日程，`plan ls` 看得见，
+默认 `audit timeline` 看不见，`--all` 才出现（与 §5 的快照读法分工）。
 `audit trace` 不按时期裁剪（保留上限 `TRACE_KEEP_MONTHS` 只给将来的清理用，审计要能看全）。
 
 三个容易误解的开关，语义在这里定死：
