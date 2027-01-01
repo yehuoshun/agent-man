@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import { PART_COOLDOWN } from '../src/core/index.mjs'
 import {
-  scan, describe, capture, passthrough, bump, blocked, openLedger, records,
+  scan, describe, capture, passthrough, sense, bump, blocked, openLedger, records,
 } from '../src/parts/index.mjs'
 
 const WIN = process.platform === 'win32'
@@ -153,6 +153,41 @@ test('capture 超过 timeout 就杀掉零件，返回 status:timeout', async () 
   assert.equal(r.status, 'timeout')
   assert.equal(r.code, null) // 没有退出码这回事，不编一个出来
   assert.ok(waited < 3000, `超时没有硬杀：等了 ${waited}ms`)
+})
+
+test('零件按契约退 75 记 timeout、退 69 记 missing，都不许折成 crash', async () => {
+  // §8 的四个退出码是零件与骨架之间唯一的暗号：yuQue 与 gateway 真的会退 75/69，
+  // classify() 把它们折成 crash 的话，屏上的话（「超时」/「没装好」）与冷却的账都会说错。
+  const dir = tmp()
+  const late = makePart(dir, 'late', 'process.exit(75)')
+  const noDep = makePart(dir, 'nodep', 'process.exit(69)')
+  const r75 = await capture({ name: 'late', file: late }, { timeout: 2000 })
+  assert.deepEqual([r75.status, r75.code], ['timeout', 75])
+  const r69 = await capture({ name: 'nodep', file: noDep }, { timeout: 2000 })
+  assert.deepEqual([r69.status, r69.code], ['missing', 69])
+})
+
+test('骨架把零件退的 75/69 各记各的话：超时说超时、缺失说起不来，进 failures 不进 dropped', async () => {
+  // 从"零件退 75"到"骨架记 timeout 而不是 crash"的最后一环：sense 拿真 capture 问真零件。
+  // describe 用假的（契约码该由 capture 这一问来定，别让 --describe 先把话抢走）；
+  // env 给真环境——.cmd 那层要 ComSpec 才起得来，这也是两台机器都跑得过的写法。
+  const dir = tmp()
+  const parts = [
+    { name: 'late', file: makePart(dir, 'late', 'process.exit(75)') },
+    { name: 'nodep', file: makePart(dir, 'nodep', 'process.exit(69)') },
+  ]
+  const got = await sense(process.env, {
+    parts,
+    timeout: 2000,
+    deps: { describe: async () => ({ ok: true }) },
+  })
+  const said = Object.fromEntries(got.failures.map((one) => [one.name, one.why]))
+  assert.match(said.late, /超时（超过 \d+ms）/)
+  assert.match(said.nodep, /起不来/)
+  // 75/69 是契约码，各有各的名字：谁的话里都不许出现"崩了"。
+  assert.doesNotMatch(`${said.late} ${said.nodep}`, /崩/)
+  // 两种失败都进 failures（攒冷却的账），不许混进 dropped——"我们没等"才走那一栏。
+  assert.deepEqual(got.dropped.filter((one) => one.name === 'late' || one.name === 'nodep'), [])
 })
 
 test('超时在 Windows 上连 cmd.exe 的孙子进程一起杀', winOnly('POSIX 上 .cmd 不是可执行文件'), async () => {
