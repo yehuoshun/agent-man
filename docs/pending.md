@@ -7,9 +7,8 @@
 
 ## 一、CLI 命令面
 
-1. **`config` 裸命令退 2**。`agent-man config` 没有任何输出、退出码 2，而别的资源裸命令都等于 `ls`
-   （§6「资源无动作等于 ls」）。设计与实现谁让谁：设计没写 `config ls` 这个命令，所以现在两边都说得过去。
-   要做：先在 §6 补一行 `config` 裸命令等于 `config show`，再改 `registry` 的二级路由。
+1. ~~**`config` 裸命令退 2**~~ **已修（2027-01-01，提交 `337e507`）**：裸 `config` 与 `config --json`
+   现在等价 `config show [--json]`；§6 / §15.3 已补口径，`test/config.test.mjs` 钉住同屏与未知子命令仍退 2。
 
 2. **`--help` 与 `registry` 没有互相锁住**。别名（`log`/`remember`/`leave`/`digest`/`cue`/`find`/`show`/`look`）、
    `--all/--live/--key/--no-mood/--dry-run/--at` 这些都不在帮助里。改帮助靠人记，不靠用例盯。
