@@ -21,8 +21,10 @@
    超了 `--at`/`--since`/`--until`/`--min-gap` 四个入口退 2 并说清范围，`test/core.test.mjs` 与
    `test/cli.test.mjs` 钉住边界（36500d 过、36501d/999999d 拒）和不写盘。
 
-4. **rules 到第 21 条时是退 2 还是静默丢旧**。`RULE_MAX = 20` 的判定在写入路径上确实退 2 并指路 `supersedes`，
-   但没有用例播种 20 条再写第 21 条。要做：补一条"第 21 条退 2、且库里还是 20 条"的用例。
+4. ~~**rules 到第 21 条时是退 2 还是静默丢旧**~~ **已修（2027-01-01，提交 `fb12176`）**：上限常数叫 `RULE_LIMIT = 20`
+   （`RULE_MAX = 120` 是单条 cost 上限，原文写错了名字）。域层早已由 `test/rules.test.mjs` 钉住「第 21 条拒绝、落盘仍 20 条」；
+   本次 `test/cli.test.mjs` 补 CLI 层：20 条后第 21 条 `rule add` 退 2、stderr 含「上限是 20 条」并指路 `supersedes`、
+   `rule ls --json` 活条仍 20，满额点名替代一条后活条仍 20。
 
 5. **`context digest --budget 0` 被接受**（配置侧 `digest.budget` 有 200 下界，命令行没有）。
    要做：命令行取值也走同一个下界，或明确"命令行为 0 就是不要东西"并写进 §16。
