@@ -408,7 +408,8 @@ SOUL_SOUL_MAX 200  SOUL_DIALOGUE_MAX 200  SOUL_USER_MAX 400
 
 **上限是注入槽位，不是文件上限**：卡文件可以比槽位长——蒸馏时别自我审查，
 `soul check` 超槽位只给 `! ` 警告、不拒绝；注入时按段落顺序装到装不下为止，
-丢掉的段落记 `dropped[{file, section, reason:'budget'}]`。只有"四栏全缺"或"没有一组完整对话"才退 2。
+丢掉的段落记 `dropped[{file, section, reason:'budget'}]`。只有"四栏没齐（缺任何一栏都退 2，
+见下面的卡校验）"或"没有一组完整对话"才退 2。
 
 **为什么示例单独一栏**：形容词几乎不改变行为——162 角色 × 2,410 题 × 4 个模型家族的实测，加 persona 无提升、效果
 "largely random"；真正钉住风格的是示范对话（酒馆官方："Showing what you want is often easier than trying to explain it"）。

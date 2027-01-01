@@ -64,8 +64,12 @@
    `affect why` 的"另有 N 条"走重放侧自记的 `ignored`（`state.mjs` 的 `quota` 只数计入的行），不偏大。
    顺带发现一处真分叉（clear 与配额），记为下面第 16 条。
 
-10. **`name.md` 算不算一栏**。§13 只列 `identity/soul/dialogue/lore` 四栏，但灵魂目录里可以有 `name.md`，
-    它既占注入又不进"四栏全缺"的判定。要做：在 §13 里补一句它的地位（现在实际是"有就读、不参与缺栏判定"）。
+10. ~~**`name.md` 算不算一栏**~~ **已查清（2027-01-01）：地位已由 `840b3d8` 写进 §13，划掉**。这条写于
+    pending 初建（`343a36c`），当时 §13 确实只有一句"四栏全缺"加目录列表，没说 `name.md` 的地位；
+    随后的"灵魂改成身份卡"（`840b3d8`）把表格补全了——`name` 是一栏（"进注入、计入 soul 槽位"），
+    `soul check` 要求 `name / identity.md / soul.md / dialogue.md` 四样齐全（与 `src/soul/card.mjs`
+    的 `COLUMNS` 与逐栏报错对齐）。顺带把 §13 里残留的旧措辞"四栏**全缺**才退 2"改成"四栏没齐
+    （缺任何一栏都退 2）"，与代码"缺一栏就报错"对上。
 
 11. **情绪有两套屏上实现**：CLI 的 `affectLine`（`src/cli/registry.mjs`）与注入侧的 `affectLine`
     （`src/host/inject.mjs`），字段拼法各写一遍。§14.11 要求"一处真源"。
