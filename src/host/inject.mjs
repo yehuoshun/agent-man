@@ -1,7 +1,7 @@
 // 装配（design §9 / §13）：只把"已经算好的块"拼进预算——不读盘、不问钟、不认识 DSH。
 // 宿主层分两半的理由就在这一行里：取数那半只有实机跑得起来，装配这半必须能被 node --test 钉住。
 import { AFFECT_INJECT_COST, INJECT_BUDGET, cost } from '../core/index.mjs'
-import { reasonOf } from '../affect/index.mjs'
+import { moodLine } from '../affect/index.mjs'
 
 // 总装次序固定（design §9：自我 → 处境 → 旧会话回顾）。user 槽位贴在自我后面：
 // §15 把它从自我里单列出来（100 cost），但 design 没写它排第几，按"称呼紧跟着身份"放第二。
@@ -111,37 +111,24 @@ export function situationBudget(cfg) {
 }
 
 // 情绪行（design §14.6）：只出数字、标签与一句机械规则，一个字都不许是"感觉"。
-// 数字一律取调用方给的 snapshot（affect/state 算好的），这里只做四舍五入——
-// 宿主层自己再算一遍，就等于开了第二个真源，迟早会和 affect show 对不上。
-// 形状照 §14.6 的例句：`v=58 e=61 t=43 r=0 · 平淡 · 3 条刺激`，后面接一句调制规则。
+// 数字一律取调用方给的 snapshot（affect/state 算好的）——宿主层自己再算一遍，
+// 就等于开了第二个真源，迟早会和 affect show 对不上。拼法只有一份：affect 门面的
+// moodLine() 出 head / line / withWhy 三段，这里只补 §14.5 那句调制规则、按预算降级。
 export function affectLine(snapshot, opts = {}) {
   if (opts.visible === false) return ''
   const cap = finiteOr(opts.budget, AFFECT_INJECT_COST)
-  const snap = snapshot && typeof snapshot === 'object' ? snapshot : null
-  if (snap === null) return ''
-  const axes = AXES.map((key) => snap[key])
-  // 四根轴缺一个就整行不出：半行数字比没有数字更容易被读成"就是这些值"。
-  if (axes.some((one) => !Number.isFinite(one))) return ''
-
-  const head = AXES.map((key, i) => `${key}=${Math.round(axes[i])}`).join(' ')
-  const mood = typeof snap.mood === 'string' && snap.mood !== '' ? snap.mood : ''
-  const stims = Array.isArray(snap.transient) ? snap.transient.length : 0
-  const tags = [mood, `${stims} 条刺激`].filter((one) => one !== '').join(' · ')
-  const line = tags === '' ? head : `${head} · ${tags}`
+  const got = moodLine(snapshot)
+  if (got === null) return ''
   // §14.9：注入块里的情绪行永远附 why（触发它的那条 kind 与它自己的 why），不许只有形容词——
-  // 一条没有原因的情绪行，读起来就是"我现在心情不好"，那不是状态变量，是台词。
-  const reason = reasonOf(snap.persistent, snap.transient)
-  const withWhy = reason === '' ? line : `${line} · ${reason}`
+  // 一条没有原因的情绪行，读起来就是"我现在心情不好"，那不是状态变量，是台词。withWhy 已带原因。
   // 一句调制规则，取 §14.5 的第二个口子：状态低就只答不问（不主动加戏）。
-  const full = `${withWhy} · v<36 或 e<26 时只答不问`
+  const full = `${got.withWhy} · v<36 或 e<26 时只答不问`
   if (cost(full) <= cap) return full
   // 规则那句装不下就先舍规则、再舍原因：宁可少一句解释，也不超 §14.6 的 80 cost。
-  if (cost(withWhy) <= cap) return withWhy
-  if (cost(line) <= cap) return line
+  if (cost(got.withWhy) <= cap) return got.withWhy
+  if (cost(got.line) <= cap) return got.line
   return ''
 }
-
-const AXES = Object.freeze(['v', 'e', 't', 'r'])
 
 function finiteOr(value, fallback) {
   return Number.isFinite(value) ? value : fallback

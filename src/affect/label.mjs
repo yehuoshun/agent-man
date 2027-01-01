@@ -141,3 +141,23 @@ export function transient(stims, nowTs, { limit = 3 } = {}) {
   const max = Number.isFinite(limit) && limit >= 0 ? Math.trunc(limit) : 3
   return live.slice(0, max)
 }
+
+// 屏上那行"数值 + 标签 + 原因"的拼装只此一份（§14.11 一处真源，形状照 §14.6 的例句）：
+// head = 四轴数字，line = head · 标签 · 条数，withWhy = line · 原因。CLI 整行印 withWhy；
+// 注入侧取三段自己接调制规则、跑预算降级——两屏谁都不许再手写一遍拼法，
+// 各写一份迟早有一边漏掉原因（reasonOf 的注释里记过这个教训）。
+// 快照缺一根轴就交 null：半行数字比没有数字更容易被读成"就是这些值"（§14.6 的整行口径）。
+export function moodLine(snap) {
+  const one = snap && typeof snap === 'object' ? snap : null
+  if (one === null) return null
+  const axes = ['v', 'e', 't', 'r']
+  if (axes.some((key) => !Number.isFinite(one[key]))) return null
+  const head = axes.map((key) => `${key}=${Math.round(one[key])}`).join(' ')
+  const mood = typeof one.mood === 'string' ? one.mood.trim() : ''
+  const stims = Array.isArray(one.transient) ? one.transient.length : 0
+  const tags = [mood, `${stims} 条刺激`].filter((x) => x !== '').join(' · ')
+  const line = tags === '' ? head : `${head} · ${tags}`
+  const reason = reasonOf(one.persistent, one.transient)
+  const withWhy = reason === '' ? line : `${line} · ${reason}`
+  return { head, line, withWhy }
+}

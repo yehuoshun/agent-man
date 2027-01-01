@@ -1344,17 +1344,14 @@ function weightLine(weight) {
 }
 
 // 情绪行（§14.6 / §14.8 / §14.9）：数字 + 标签 + 条数，行尾带一句原因。
-// 隐藏只有一个口径（decisions.md）：看不见就是整行不出现——只藏标签、留下裸数字，
-// 等于让人对着一串没有解释的数猜；判定值不受影响，只是不上屏。
-// 原因来自 affect.reasonOf()：持久情绪（厌恶/厌弃/轻蔑/失望）优先，其次最近那条刺激。
+// 拼法只有一份：affect 门面的 moodLine()（§14.11 一处真源），注入侧也调它——
+// 这里只管可见性与整行取舍。隐藏只有一个口径（decisions.md）：看不见就是整行不出现——
+// 只藏标签、留下裸数字，等于让人对着一串没有解释的数猜；判定值不受影响，只是不上屏。
+// 原因来自同一份拼装里的 reasonOf()：持久情绪（厌恶/厌弃/轻蔑/失望）优先，其次最近那条刺激。
 function affectLine(snapshot, visible) {
   if (!visible) return ''
-  const numbers = `v=${Math.round(snapshot.v)} e=${Math.round(snapshot.e)} ` +
-    `t=${Math.round(snapshot.t)} r=${Math.round(snapshot.r)}`
-  const count = `${snapshot.transient.length} 条刺激`
-  const reason = affect.reasonOf(snapshot.persistent, snapshot.transient)
-  const tail = reason === '' ? '' : ` · ${reason}`
-  return `${numbers} · ${snapshot.mood} · ${count}${tail}`
+  const got = affect.moodLine(snapshot)
+  return got === null ? '' : got.withWhy
 }
 
 // 情绪行跟着别的句子一起印：有就隔两空格接上，没有就只留前半句（不留空尾巴）。

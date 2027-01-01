@@ -11,8 +11,8 @@ import {
   AFFECT_NEG_WEIGHT, AFFECT_STIM_PER_HOUR, monthKey,
 } from '../src/core/index.mjs'
 import {
-  KINDS, MOODS, axis, clear, decay, deadband, decayOffset, list, mergeOffset, mergeStim, moodOf,
-  persistent, record, respectBand, set, snapshot, stim, transient, weightOf,
+  KINDS, MOODS, axis, clear, decay, deadband, decayOffset, list, mergeOffset, mergeStim, moodLine,
+  moodOf, persistent, record, respectBand, set, snapshot, stim, transient, weightOf,
 } from '../src/affect/index.mjs'
 
 const HOUR = 60 * 60 * 1000 // 单位换算，不是 §10 的调参常数
@@ -400,6 +400,24 @@ test('厌恶出现时显示行必带原因：持久情绪与它那句 why 一起
     assert.ok(said.includes('≤ −70'), said)
     assert.ok(said.includes('信任 40'), said)
   })
+})
+
+test('屏上的情绪行只有一份拼法：head·标签·原因三段出齐，缺轴整行不出', () => {
+  // CLI 屏与宿主注入都调 moodLine（§14.11 一处真源）：这里钉的是三段各自的形状。
+  const got = moodLine({
+    v: 58.4, e: 61, t: 43.2, r: 0, mood: '平淡',
+    transient: [{ kind: 'user.praise', why: '夸了一句' }],
+  })
+  assert.equal(got.head, 'v=58 e=61 t=43 r=0')
+  assert.equal(got.line, 'v=58 e=61 t=43 r=0 · 平淡 · 1 条刺激')
+  assert.ok(got.withWhy.startsWith(`${got.line} · `), got.withWhy)
+  assert.equal(got.withWhy, `${got.line} · user.praise：夸了一句`)
+  // 没有可说的原因就不硬造：withWhy 与 line 相同，而不是拼一个空尾巴。
+  const bare = moodLine({ v: 50, e: 60, t: 0, r: 0, mood: '平淡', transient: [] })
+  assert.equal(bare.withWhy, bare.line)
+  // 缺一根轴就整行不出：半行数字比没有数字更容易被读成"就是这些值"。
+  assert.equal(moodLine({ v: 58, e: 61, t: 43 }), null)
+  assert.equal(moodLine(null), null)
 })
 
 test('同类刺激超额的那几条不算进 counts：counts 是计入权重的条数', async () => {
