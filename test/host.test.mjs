@@ -11,8 +11,8 @@ import test from 'node:test'
 import { set as setAffect } from '../src/affect/index.mjs'
 import { cost } from '../src/core/index.mjs'
 import {
-  LOOK_ACTIONS, SLOTS, TOOLS, WRITE_ACTIONS, affectLine, askParts, callTool, compose, recall,
-  situationBudget,
+  LOOK_ACTIONS, RECALL_HEADER, SLOTS, TOOLS, WRITE_ACTIONS, affectLine, askParts, callTool,
+  compose, recall, situationBudget,
 } from '../src/host/index.mjs'
 import { debt } from '../src/mind/index.mjs'
 import * as memory from '../src/memory/index.mjs'
@@ -375,6 +375,65 @@ test('apply 在坏 ctx 上安静退出，不抛', () => {
   assert.doesNotThrow(() => apply({ on() { throw new Error('宿主炸了') } }, { env: {}, warn: () => {} }))
 })
 
+test('inject.total 撑满时按 SLOTS 顺序先丢靠后的段：dropped 写进 warnings，used 真跑复核', async () => {
+  await inHome(async (home) => {
+    const card = path.join(home, 'soul', '小满')
+    fs.mkdirSync(card, { recursive: true })
+    fs.writeFileSync(path.join(card, 'name.md'), '小满。叫对方"你"。\n')
+    fs.writeFileSync(path.join(card, 'identity.md'), `${ascii(350)}\n`)
+    fs.writeFileSync(path.join(card, 'soul.md'), `${ascii(350)}\n`)
+    fs.writeFileSync(path.join(card, 'dialogue.md'), '<START>\n你: 报错怎么修\n我: 把日志贴全。\n')
+    fs.writeFileSync(path.join(card, 'card.json'), '{"name":"小满","knobs":{"warm":0,"drive":0,"sharp":0}}\n')
+    await useSoul(home, '小满', { at: T, by: 'test' })
+    await callTool('agent_man', { action: 'event add', text: '上周定了注入预算的边界' }, { home, now: T })
+    await callTool('agent_man', { action: 'plan add', text: '预算传导用例的计划项', due: '明天 09:00' },
+      { home, now: T })
+
+    const query = {
+      async filterSessions() { return [{ header: { id: 'old-1' } }] },
+      async filterEvents() { return [{ seq: 1, text: '上次看 docs/design.md 时聊到了注入预算' }] },
+    }
+    // soul 槽位放到 500，让灵魂块自己能超过 inject.total 的最低合法值 200；
+    // 零件关掉，免得随机起进程干扰总预算。
+    const base = { AGENT_MAN_PARTS_INJECT: 'off', AGENT_MAN_INJECT_SOUL: '500' }
+
+    // ① 宽预算：soul → situation → recall 三块都在，顺序就是 SLOTS 的次序。
+    const wide = await injectOnce(home, { ...base, AGENT_MAN_INJECT_TOTAL: '2000' }, query)
+    assert.match(wide.text, /\[称呼\] 小满/u)
+    const recallAt = wide.text.indexOf(RECALL_HEADER)
+    assert.ok(recallAt > 0, `回顾块没进正文：${wide.text}`)
+    assert.ok(wide.text.includes('预算传导用例的计划项'), `处境块没进正文：${wide.text}`)
+    assert.ok(wide.text.indexOf('预算传导用例的计划项') < recallAt, '块序不是 SLOTS 的次序')
+    assert.doesNotMatch(wide.warnings.join('\n'), /放不进总预算/u, wide.warnings.join('\n'))
+    assert.ok(cost(wide.text) <= 2000)
+
+    const soulEnd = wide.text.indexOf('\n\n')
+    const soulBlock = wide.text.slice(0, soulEnd)
+    const prefix = wide.text.slice(0, recallAt - 2)
+
+    // ② 总预算刚好装下 soul + situation：后到的 recall 整块丢，前面的块原样保留。
+    const onlySoulSituation = Math.ceil(cost(prefix))
+    assert.ok(onlySoulSituation >= 200, `soul+situation 只要 ${onlySoulSituation}，测不出总预算`)
+    const fitted = await injectOnce(home, { ...base, AGENT_MAN_INJECT_TOTAL: String(onlySoulSituation) }, query)
+    assert.equal(fitted.text, prefix)
+    assert.ok(cost(fitted.text) <= onlySoulSituation)
+    const fittedWarn = fitted.warnings.join('\n')
+    assert.match(fittedWarn, new RegExp(`! recall 块放不进总预算 ${onlySoulSituation}`), fittedWarn)
+    assert.doesNotMatch(fittedWarn, /! (soul|situation) 块放不进总预算/u, fittedWarn)
+
+    // ③ 总预算只够 soul：situation 与 recall 都丢，丢的两条各自点名、带数值，soul 不受影响。
+    const onlySoul = Math.ceil(cost(soulBlock))
+    assert.ok(onlySoul >= 200, `灵魂块只要 ${onlySoul}，测不出总预算`)
+    const tight = await injectOnce(home, { ...base, AGENT_MAN_INJECT_TOTAL: String(onlySoul) }, query)
+    assert.equal(tight.text, soulBlock)
+    assert.ok(cost(tight.text) <= onlySoul)
+    const tightWarn = tight.warnings.join('\n')
+    assert.match(tightWarn, new RegExp(`! situation 块放不进总预算 ${onlySoul}`), tightWarn)
+    assert.match(tightWarn, new RegExp(`! recall 块放不进总预算 ${onlySoul}`), tightWarn)
+    assert.doesNotMatch(tightWarn, /! soul 块放不进总预算/u, tightWarn)
+  })
+})
+
 test('SLOTS 的次序就是 §9 的总装次序', () => {
   assert.deepEqual([...SLOTS], ['soul', 'user', 'situation', 'recall'])
 })
@@ -425,11 +484,16 @@ async function withBin(body) {
 }
 
 // 走一遍真的 pre-step：假 ctx + 假 next，回来的是"插进去的那条"与所有 `! `。
-async function injectOnce(home, env = {}) {
+// query 给了就挂成 sessionQuery（旧会话回顾的取数口），不给就照旧 null。
+async function injectOnce(home, env = {}, query = null) {
   const calls = { on: [] }
   const ctx = {
     on(name, handler) { calls.on.push({ name, handler }) },
-    get(name) { return name === 'tools' ? { register: () => {} } : null },
+    get(name) {
+      if (name === 'tools') return { register: () => {} }
+      if (name === 'sessionQuery') return query
+      return null
+    },
   }
   const warnings = []
   apply(ctx, { env: { AGENT_MAN_HOME: home, ...env }, warn: (line) => warnings.push(line) })
