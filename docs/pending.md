@@ -47,10 +47,11 @@
    `plan ls` 看得见，默认 `audit timeline` 看不见，`--all` 才出现。只改 docs/design.md §5/§6、
    docs/decisions.md 并补边界用例，不改运行行为。
 
-8. **`memory/query.mjs` 没把 `clock.dayStart` 传下去**。`store` 侧的 `listShards`/`shardSpan` 已经认
-   `{dayStart}`，`memory.events()` 还没有这个入参 → 日界设在 04:00 时，`event list --from 00:30` 查不到当天 01:00 的事件。
-   要做：`memory.events(home, {from, to, dayStart})` 透传 + 命令层把 `config.clock.dayStart` 传进来，
-   端到端用例写"凌晨 01:00 的事件用 `--from 00:30` 查得到"。
+8. ~~**`memory/query.mjs` 没把 `clock.dayStart` 传下去**~~ **已查清（2027-01-01）：bug 已不存在**。这条写于
+   `memory.events()` 还用 `listShards({from,to})` 做分片粗筛的年代；灵魂分域改造后读法改成
+   `privateDataShards()` 全量读分片、按 `at` 精筛，日界粗筛整条路径消失——日界 04:00 时
+   `event ls --since 00:30` 实测查得到凌晨 01:00 的事件（探针验证）。已补端到端用例钉住
+   （分片落前一天、`--since` 跨日界仍查得到）。
 
 ## 三、情绪与灵魂
 

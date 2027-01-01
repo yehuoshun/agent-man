@@ -331,6 +331,23 @@ test('event ls --limit 截断时用 "! " 说清还有几条没列', async () => 
   assert.match(got.err, /^! 只列了最近 1 条，还有 2 条没列/)
 })
 
+test('日界 04:00：凌晨 01:00 的事件落在前一天的分片，--since 00:30 仍查得到', async () => {
+  const one = box()
+  // 日界是 §15.2 的默认 04:00，这里用 env 显式钉住，不依赖默认值。
+  one.env.AGENT_MAN_CLOCK_DAY_START = '04:00'
+  const added = await cli(one, ['event', 'add', '凌晨一点的事', '--at', '2026-11-14 01:00'])
+  assert.equal(added.code, 0)
+  // 分片按日界归前一天：01:00 早于 04:00，住在 2026-11-13.jsonl 里（§3/§15）。
+  assert.equal(fs.existsSync(path.join(one.dir, 'events', '2026-11-13.jsonl')), true)
+  assert.equal(fs.existsSync(path.join(one.dir, 'events', '2026-11-14.jsonl')), false)
+  // 读的一侧不做日界粗筛：跨日界的 --since 一样查得到（曾因按 from 预筛分片查不到，见 pending 8）。
+  const got = await cli(one, ['event', 'ls', '--since', '2026-11-14 00:30'])
+  assert.equal(got.code, 0)
+  assert.match(got.out, /凌晨一点的事/)
+  const earlier = await cli(one, ['event', 'ls', '--since', '2026-11-14 01:01'])
+  assert.doesNotMatch(earlier.out, /凌晨一点的事/)
+})
+
 test('event find 只在正文里找词：找到就列，找不到写「（空）」而不是空屏', async () => {
   const one = box()
   seed(one, [
