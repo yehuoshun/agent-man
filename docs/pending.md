@@ -55,9 +55,14 @@
 
 ## 三、情绪与灵魂
 
-9. **`countedIn()` 把超额行也算进 `counts`**（`src/affect/stim.mjs`）。注释说"超额的不计"，
-   代码把 `{ignored: true}` 的行也数了进去，于是同一天第 4 条刺激之后 `affect why` 的"另有 N 条"会偏大。
-   要做：明确 `counts` 是"计入权重的条数"还是"记下来的条数"，按口径改并用一条用例钉住。
+9. ~~**`countedIn()` 把超额行也算进 `counts`**~~ **已查清（2027-01-01）：描述的 bug 已修在先，划掉**。这条写于
+   `343a36c`（pending 清单初建），当时的 `countedIn()` 确实把超额行一路数进去、`counts` 也不封顶，
+   同一小时第 7 条刺激会把"已计入"报到 8 条。随后的 `20de24d` 两头都修掉了：`countedIn()` 数到上限
+   提前返回，`record()` 回 `counts = Math.min(used + 1, AFFECT_STIM_PER_HOUR)`——口径就是
+   "计入权重的条数"，且已有用例钉住（`test/affect.test.mjs`「同类刺激超额的那几条不算进 counts」
+   断言 `[1,2,3,3,3]` 并与 `snapshot().ignored` 对账；`test/cli.test.mjs`「第 4 次超额」钉住屏上措辞）。
+   `affect why` 的"另有 N 条"走重放侧自记的 `ignored`（`state.mjs` 的 `quota` 只数计入的行），不偏大。
+   顺带发现一处真分叉（clear 与配额），记为下面第 16 条。
 
 10. **`name.md` 算不算一栏**。§13 只列 `identity/soul/dialogue/lore` 四栏，但灵魂目录里可以有 `name.md`，
     它既占注入又不进"四栏全缺"的判定。要做：在 §13 里补一句它的地位（现在实际是"有就读、不参与缺栏判定"）。
@@ -65,6 +70,14 @@
 11. **情绪有两套屏上实现**：CLI 的 `affectLine`（`src/cli/registry.mjs`）与注入侧的 `affectLine`
     （`src/host/inject.mjs`），字段拼法各写一遍。§14.11 要求"一处真源"。
     要做：把"数值+标签+原因"的拼装提到 `affect` 门面里导出，两个屏幕都调它。
+
+16. **`affect clear` 之后同小时配额两侧口径分叉**（`src/affect/stim.mjs` 的 `countedIn()` 对
+    `src/affect/state.mjs` `replay()` 的 `quota.clear()`）。重放侧 `clear` 会清空配额——清空后
+    同一小时里的刺激重新计入；写侧 `countedIn()` 只按 epoch 小时桶数行、不认 `clear`，于是清空后
+    同小时的第 4 条刺激写侧标 `ignored=true`（屏上还说"已计入 3 条"），重放却真把它算进数值。
+    design §14 对"clear 是否重置当小时配额"没有规定。要做：先在 design 定死口径（清空重置 or
+    配额不随 clear 重置），再让 `countedIn()` 与 `replay()` 取同一个口径，并用一条
+    "clear 后同小时第 4 条"的用例钉住。
 
 ## 四、零件与网关
 
