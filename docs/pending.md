@@ -71,9 +71,13 @@
     的 `COLUMNS` 与逐栏报错对齐）。顺带把 §13 里残留的旧措辞"四栏**全缺**才退 2"改成"四栏没齐
     （缺任何一栏都退 2）"，与代码"缺一栏就报错"对上。
 
-11. **情绪有两套屏上实现**：CLI 的 `affectLine`（`src/cli/registry.mjs`）与注入侧的 `affectLine`
-    （`src/host/inject.mjs`），字段拼法各写一遍。§14.11 要求"一处真源"。
-    要做：把"数值+标签+原因"的拼装提到 `affect` 门面里导出，两个屏幕都调它。
+11. ~~**情绪有两套屏上实现**~~ **已合一（2027-01-01）**：`affect` 门面的 `label.mjs` 新增 `moodLine(snapshot)`
+    （affect 目录已满 5 个文件，不再加新文件；`reasonOf` 本来就住这里），交出 `head / line / withWhy`
+    三段——CLI 屏（`src/cli/registry.mjs`）整行印 `withWhy`，注入侧（`src/host/inject.mjs`）取三段
+    自己接调制规则、按 80-cost 降级，两屏输出逐字不变（cli.test.mjs / host.test.mjs 原有用例原样全绿），
+    三段形状有 `test/affect.test.mjs` 的用例钉住。宿主 `runtime.mjs` 还有一份**裸数字**行
+    （`[affect · owner]` 段用，无 mood/原因）：改它等于改注入内容，超出本条的"两套屏"范围，没动——
+    要合就先在 design §14.6 定死那一段该长什么样。
 
 16. **`affect clear` 之后同小时配额两侧口径分叉**（`src/affect/stim.mjs` 的 `countedIn()` 对
     `src/affect/state.mjs` `replay()` 的 `quota.clear()`）。重放侧 `clear` 会清空配额——清空后
