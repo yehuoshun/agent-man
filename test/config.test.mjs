@@ -413,14 +413,40 @@ test('config show 文本模式给被覆盖的项打 ~，stdout 里不掺警告',
 test('config 子命令的用法错误退 2，写清楚怎么改', async (t) => {
   const dir = home(t)
   const { out, err, ctx } = ctxFor(dir)
-  assert.equal(await config.run(ctx, []), 2)
   assert.equal(await config.run(ctx, ['nope']), 2)
+  assert.equal(await config.run(ctx, ['--bogus']), 2)
   assert.equal(await config.run(ctx, ['get']), 2)
   assert.equal(await config.run(ctx, ['get', 'inject.total', 'x']), 2)
   assert.equal(await config.run(ctx, ['set', 'inject.total']), 2)
   assert.equal(await config.run(ctx, ['show', '--json', '-v']), 2)
   assert.deepEqual(out, [], '用法错误不该往 stdout 写东西')
   assert.ok(err.some((line) => line.includes('用法')), err.join(''))
+})
+
+test('裸 config 等价 config show：同一屏、不写盘', async (t) => {
+  const dir = home(t)
+  writeConfig(dir, { version: 1, cue: { minGap: 3600000 } })
+  const bare = ctxFor(dir)
+  const show = ctxFor(dir)
+  assert.equal(await config.run(bare.ctx, []), 0)
+  assert.equal(await config.run(show.ctx, ['show']), 0)
+  assert.equal(bare.out.join(''), show.out.join(''), '裸 config 与 config show 必须是同一屏')
+  assert.deepEqual(bare.err, [], '正常读配置不该有 stderr')
+  // registry 的接法（整串 argv 在 ctx 里）也得走同一条路。
+  const viaCtx = ctxFor(dir)
+  assert.equal(await config.run({ ...viaCtx.ctx, argv: ['config'] }), 0)
+  assert.equal(viaCtx.out.join(''), show.out.join(''), 'registry 递 config 与直接 run([]) 是同一屏')
+})
+
+test('裸 config --json 等价 config show --json：恰好一行合法 JSON', async (t) => {
+  const dir = home(t)
+  const bare = ctxFor(dir)
+  const show = ctxFor(dir)
+  assert.equal(await config.run(bare.ctx, ['--json']), 0)
+  assert.equal(await config.run(show.ctx, ['show', '--json']), 0)
+  assert.equal(bare.out.length, 1, '读命令 --json 必须恰好一行')
+  assert.equal(bare.out[0], show.out[0])
+  assert.deepEqual(JSON.parse(bare.out[0]), JSON.parse(show.out[0]))
 })
 
 test('registry 只递一个 ctx 时（argv 在 ctx 里）也能跑', async (t) => {

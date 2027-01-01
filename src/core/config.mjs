@@ -305,8 +305,11 @@ export async function run(ctx = {}, argv) {
   const args = Array.isArray(raw) ? raw.slice() : []
   // registry 两种接法都认：整串 "config show" 递进来，或只递 "show"。
   if (args[0] === 'config') args.shift()
-  const sub = args[0]
-  const rest = args.slice(1)
+  // 裸 `config`（或只带开关 `config --json`）等价 `config show`：配置不是列表资源，
+  // 没有 ls 可等（design §6 / §15.3）。未知子命令照旧退 2。
+  const bare = args[0] === undefined || args[0].startsWith('--')
+  const sub = bare ? 'show' : args[0]
+  const rest = bare ? args : args.slice(1)
 
   try {
     if (sub === 'path') {

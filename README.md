@@ -66,7 +66,7 @@ agent-man soul   ls|use|show|check|import  灵魂卡（角色卡）
 agent-man affect show|set|clear|why|stim <kind>   情绪（四轴：情绪/精力/信任/尊重）
 agent-man context show|digest|cue|sense    处境屏、摘要、开口判决、零件聚合
 agent-man audit  trace|timeline|orphan     审计账本
-agent-man config path|show|get|set|reset   配置（唯一真源，读命令无副作用）
+agent-man config [show]|path|get|set|reset   配置（唯一真源，读命令无副作用；裸 config ≡ show）
 agent-man doctor                      自检
 agent-man <其它名字> …                PATH 上的 agent-man-<名字>（插件直通）
 ```

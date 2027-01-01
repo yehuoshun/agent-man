@@ -1,4 +1,4 @@
-﻿// CLI 门面：认出命令行长什么样、把参数交给 registry、把退出码交回去。
+// CLI 门面：认出命令行长什么样、把参数交给 registry、把退出码交回去。
 // 这里不判断业务（该不该说话、分数怎么算、记忆怎么改都在领域模块里），也不读写任何数据。
 import { config } from '../core/index.mjs'
 import { plugin, resolve } from './registry.mjs'
@@ -30,11 +30,12 @@ const USAGE = [
   '  agent-man mail   send "<正文>" --to <灵魂>[,…] [--replyTo <原信>] · inbox · read <id>',
   '  agent-man runtime intent <kill|pause|stop|resume> --why "<理由>" · kill · resume · status',
   '  agent-man conversation start "<正文>" --to <灵魂> · current · end <conversationId>',
-  '  agent-man config  path | show | get <a.b> | set <a.b> <值> | reset [<a.b>]',
+  '  agent-man config  [show [--json]] | path | get <a.b> | set <a.b> <值> | reset [<a.b>]',
   '  agent-man doctor',
   '  agent-man <其它名字> …            PATH 上的 agent-man-<名字>（零件直通）',
   '',
-  '资源不带动作就是 ls：agent-man event ≡ event ls（memory / note / plan / rule / soul 同理）。',
+  '资源不带动作就是 ls：agent-man event ≡ event ls（memory / note / plan / rule / soul 同理）；',
+  'config 不带动作 ≡ config show（配置不是列表资源，没有 ls）。',
   '别名：log=event add · remember=memory add · leave=note add · digest=context digest',
   '      cue=context cue · find=event find · show=memory show · look=context show',
   '读命令都支持 --json（恰好一行）；stdout 只放结果，stderr 只放 "! " 开头的警告。',

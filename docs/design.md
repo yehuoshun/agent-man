@@ -152,7 +152,7 @@ agent-man <其它名字> …               # PATH 上的 agent-man-<名字>（�
 别名：`log`→`event add`、`remember`→`memory add`、`leave`→`note add`、
 `digest`→`context digest`、`cue`→`context cue`、`find`→`event find`、
 `show`→`memory show`、`look`→`context show`。
-资源无动作时等价 `ls`。
+资源无动作时等价 `ls`；`config` 裸命令等价 `config show`（它不是列表资源，没有 `ls`）。
 
 `audit timeline` 的窗口对五类一起生效（它答的是"最近发生了什么"），`--all` 才全量；
 `audit trace` 不按时期裁剪（保留上限 `TRACE_KEEP_MONTHS` 只给将来的清理用，审计要能看全）。
@@ -767,6 +767,7 @@ agent-man 不猜情绪。只有显式调用 `agent-man affect stim <kind> [--why
 ### 15.3 命令面
 
 ```
+agent-man config [--json]             等价 config show [--json]
 agent-man config path                 打印实际生效的文件路径
 agent-man config show [--json]        合并后的最终值；被覆盖的项打 ~，与默认相同的打空
 agent-man config get <a.b>
