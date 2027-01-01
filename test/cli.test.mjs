@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 
 import { set as affectSet } from '../src/affect/index.mjs'
-import { AFFECT_STIM_PER_HOUR } from '../src/core/index.mjs'
+import { AFFECT_STIM_PER_HOUR, RULE_LIMIT } from '../src/core/index.mjs'
 import { main, TABLE, resolve } from '../src/cli/index.mjs'
 import { plans } from '../src/intent/index.mjs'
 import * as memory from '../src/memory/index.mjs'
@@ -771,6 +771,35 @@ test('rule add --supersedes：旧的当场不再生效，但行还在（--all �
   const all = await cli(one, ['rule', 'ls', '--all'])
   assert.match(all.out, /晚上十点后不主动找她/)
   assert.match(all.out, /晚上九点后不主动找她/)
+})
+
+test(`规矩满 RULE_LIMIT=${RULE_LIMIT} 条后第 ${RULE_LIMIT + 1} 条：退出码 2、指路 supersedes、库里仍是 ${RULE_LIMIT} 条`, async () => {
+  const one = box()
+  const ids = []
+  for (let i = 0; i < RULE_LIMIT; i += 1) {
+    const made = await cli(one, ['rule', 'add', `第 ${i + 1} 条规矩`, '--why', '凑满上限'])
+    assert.equal(made.code, 0, `第 ${i + 1} 条应当能立：${made.err}`)
+    ids.push(/r-\d{8}-\d{2}/.exec(made.out)[0])
+  }
+  const over = await cli(one, ['rule', 'add', '挤不上来的第 21 条', '--why', '它不该立'])
+  assert.equal(over.code, 2)
+  assert.match(over.err, new RegExp(`上限是 ${RULE_LIMIT} 条`))
+  assert.match(over.err, /supersedes/)
+  // 被拒的那条不许落盘：活条仍是 RULE_LIMIT 条，可见里也没有它。
+  const listed = await cli(one, ['rule', 'ls', '--json'])
+  assert.equal(listed.code, 0)
+  const got = JSON.parse(listed.out)
+  assert.equal(got.live, RULE_LIMIT)
+  assert.equal(got.items.length, RULE_LIMIT)
+  assert.ok(!got.items.some((rec) => rec.text === '挤不上来的第 21 条'))
+  // 点名替代一条就能写进去，活条仍是 RULE_LIMIT：上限是写入口的事，不是删旧条。
+  const replaced = await cli(one, ['rule', 'add', '取代第一条的新规矩', '--why', '第一条不再成立',
+    '--supersedes', ids[0]])
+  assert.equal(replaced.code, 0, replaced.err)
+  const after = JSON.parse((await cli(one, ['rule', 'ls', '--json'])).out)
+  assert.equal(after.live, RULE_LIMIT)
+  assert.ok(!after.items.some((rec) => rec.id === ids[0]))
+  assert.ok(after.items.some((rec) => rec.text === '取代第一条的新规矩'))
 })
 
 test('rule ls 一条都没有时写「（空）」而不是什么都不说', async () => {
