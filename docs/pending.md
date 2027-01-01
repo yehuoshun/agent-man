@@ -34,9 +34,12 @@
 
 ## 二、数据层与账本
 
-6. **`inject.total` 的预算传导没测过**。`inject.total` → `soul/user/situation/parts/recall` 五个槽位的分配
-   只在 `host/compose` 里读过一次，没有端到端用例断言"总数超了先砍哪一段"。
-   要做：一条用例，给一组能撑满 `inject.total` 的数据，断言 `composed` 里的顺序与 `dropped` 记录。
+6. ~~**`inject.total` 的预算传导没测过**~~ **已修（2027-01-01，提交 `c7dc5d8`）**：`test/host.test.mjs` 加了一条走
+   `dsh/index.mjs` 真实 `agent/pre-step` 钩子的端到端用例（`AGENT_MAN_INJECT_TOTAL` / `AGENT_MAN_INJECT_SOUL`
+   真配置），一组能撑满总预算的 soul + situation + recall 数据：宽预算时断言三块按 `SLOTS` 次序
+   `soul → situation → recall` 出现；总预算刚好装下前两块时断言 `recall` 整块丢并点名；
+   只够 soul 时断言 `situation` 与 `recall` 都丢、各自 `! ` 带数值、soul 不动；
+   每条都真跑 `cost()` 复核 `cost(text) <= inject.total`。
 
 7. **`audit timeline` 把便条与日程按 `at` 入窗**，而 §5 说便条按 `ttl`、日程按 `due` 截断，不该按窗口。
    现在的实现是"窗口内看看发生了什么"，两种口径在边界上会不一样（45 天前写、下周到期的日程会消失）。
