@@ -10,9 +10,11 @@
 1. ~~**`config` 裸命令退 2**~~ **已修（2027-01-01，提交 `337e507`）**：裸 `config` 与 `config --json`
    现在等价 `config show [--json]`；§6 / §15.3 已补口径，`test/config.test.mjs` 钉住同屏与未知子命令仍退 2。
 
-2. **`--help` 与 `registry` 没有互相锁住**。别名（`log`/`remember`/`leave`/`digest`/`cue`/`find`/`show`/`look`）、
-   `--all/--live/--key/--no-mood/--dry-run/--at` 这些都不在帮助里。改帮助靠人记，不靠用例盯。
-   要做：加一条用例，断言"`--help` 里出现的每个命令都能真跑通、`registry` 里注册的每个命令都在 `--help` 里"。
+2. ~~**`--help` 与 `registry` 没有互相锁住**~~ **已修（2027-01-01，`6081940` 补帮助与别名/开关用例，
+   `cf5c2a3` 补双向互锁）**：帮助文案早已补上 8 个别名与 `--all/--live/--key/--no-mood/--dry-run/--at`；
+   本次 `test/cli.test.mjs` 的「`--help` 与 registry 双向互锁」解析帮助的紧凑写法，断言帮助里展开的每条命令、
+   每个别名与别名目标都能被 `resolve()` 解析，`registry` 注册的每条也都在帮助里；
+   `TABLE`/`resolve` 经 `src/cli/index.mjs` 门面导出。
 
 3. **`plan add --at 999999d` 被接受**（算出 4764 年）。`core/time.mjs` 的 `parseWhen` 只挡 1970..9999 之外，
    999999 天落在区间内就放行。要做：给"多久以后"加一个上限（比如 100 年），超了退 2 并说清范围。
