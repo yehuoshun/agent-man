@@ -79,13 +79,11 @@
     （`[affect · owner]` 段用，无 mood/原因）：改它等于改注入内容，超出本条的"两套屏"范围，没动——
     要合就先在 design §14.6 定死那一段该长什么样。
 
-16. **`affect clear` 之后同小时配额两侧口径分叉**（`src/affect/stim.mjs` 的 `countedIn()` 对
-    `src/affect/state.mjs` `replay()` 的 `quota.clear()`）。重放侧 `clear` 会清空配额——清空后
-    同一小时里的刺激重新计入；写侧 `countedIn()` 只按 epoch 小时桶数行、不认 `clear`，于是清空后
-    同小时的第 4 条刺激写侧标 `ignored=true`（屏上还说"已计入 3 条"），重放却真把它算进数值。
-    design §14 对"clear 是否重置当小时配额"没有规定。要做：先在 design 定死口径（清空重置 or
-    配额不随 clear 重置），再让 `countedIn()` 与 `replay()` 取同一个口径，并用一条
-    "clear 后同小时第 4 条"的用例钉住。
+16. ~~**`affect clear` 之后同小时配额两侧口径分叉**~~ **已修（2027-01-01）**：design §14 定死
+    「clear 销账销到底」（当小时配额一起销，决定与代价记在 decisions.md）；`countedIn()` 改成
+    桶内最近一次 clear 之后才重新数起，与 `replay()` 的 `quota.clear()` 同一口径；
+    "clear 后同小时继续记"的用例钉住两侧——写侧不再标 `ignored`、数值与干净目录里只记这一条
+    逐轴相同。
 
 ## 四、零件与网关
 
