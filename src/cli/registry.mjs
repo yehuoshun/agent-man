@@ -271,7 +271,7 @@ function instant(ctx, text, what) {
   if (typeof text === 'number' && Number.isFinite(text)) return text
   const ms = parseWhen(String(text), ctx.now)
   if (ms === null || !Number.isFinite(ms)) {
-    throw new Error(`--${what} 认不出时间：「${text}」（可用 2026-11-20 / 2026-11-20 09:00 / 3d / 12h）`)
+    throw new Error(`--${what} 认不出时间：「${text}」（可用 2026-11-20 / 2026-11-20 09:00 / 3d / 12h；相对时间最长 100 年，36500d）`)
   }
   return ms
 }
@@ -293,7 +293,7 @@ function gapOf(text) {
   const raw = String(text).trim()
   if (!SPAN.test(raw)) throw new Error(`--min-gap 要给一段时长：「${text}」（可用 6h / 90m / 2d）`)
   const ms = parseWhen(raw, 0)
-  if (!Number.isFinite(ms) || ms < 0) throw new Error(`--min-gap 认不出时长：「${text}」`)
+  if (!Number.isFinite(ms) || ms < 0) throw new Error(`--min-gap 认不出时长：「${text}」（最长 100 年，36500d）`)
   return ms
 }
 

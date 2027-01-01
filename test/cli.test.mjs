@@ -431,6 +431,19 @@ test('plan add 缺 --at：退出码 2，并说清日程一定要到期时间', a
   assert.match(got.err, /plan add 要给 --at/)
 })
 
+test('相对时间超 100 年：退出码 2，说清范围，且不写盘', async () => {
+  const one = box()
+  const added = await cli(one, ['plan', 'add', '去体检', '--at', '999999d'])
+  assert.equal(added.code, 2)
+  assert.match(added.err, /最长 100 年/)
+  assert.match(added.err, /36500d/)
+  assert.doesNotMatch((await cli(one, ['plan', 'ls'])).out, /去体检/, '退 2 的日程不许写盘')
+  // 四个入口共用同一个上限：--since 也一样是退 2 + 说清范围。
+  const since = await cli(one, ['event', 'ls', '--since', '999999d'])
+  assert.equal(since.code, 2)
+  assert.match(since.err, /最长 100 年/)
+})
+
 test('plan add 认得「明天 9:00」，plan done 打勾后重复打勾退出码 2', async () => {
   const one = box()
   const added = await cli(one, ['plan', 'add', '去体检', '--at', '明天 9:00', '--json'])

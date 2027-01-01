@@ -165,6 +165,9 @@ agent-man <其它名字> …               # PATH 上的 agent-man-<名字>（�
   `--why` 是人要求此刻就说，等于 `force`（静默时段与最小间隔都不拦），判词里另记一句"人要求此刻就说"。
 - `--min-gap` 只收**时长**（`6h` / `90m` / `2d`），不收绝对时刻：`parseWhen` 把 `\d+(d|h|m)` 一律算作未来，
   只适合当间隔用。仍属"接受但不生效"的开关一律退 2，不装作生效（§16）。
+- 时间输入只有这几种写法：`2026-11-20`、`2026-11-20 09:00`、`今天|明天|后天 [HH:MM]`、
+  相对 `3d` / `12h` / `30m`（从现在往后推；`--since`/`--until` 镜像回过去）。
+  相对时间最长 100 年（`SPAN_MAX = 36500d`），超了退 2 并说清范围，不截断成边界值。
 
 未启用的开关在 1.0 一律**退 2 并说明**，不做"接受但只打 `! `"这种半生效：
 `context digest --due`（`digest/build` 还不收到期过滤）、`affect stim --imp`
@@ -336,7 +339,7 @@ CLUSTER_HITS 3  CLUSTER_DAYS 2
 CUE_MIN_GAP 6h  QUIET 23:00–08:00
 NOTE_TTL 7d  RULE_LIMIT 20
 JUDGE_KEEP 200  TRACE_KEEP_MONTHS 12  AUDIT_LIMIT 20
-DEFAULT_WINDOW_DAYS 30
+DEFAULT_WINDOW_DAYS 30  SPAN_MAX 36500d
 PART_TIMEOUT 5000  PART_TIMEOUT_MAX 30000  PART_DEADLINE 1200  PART_STDOUT_MAX 8192  PART_FAIL_LIMIT 3
 AFFECT_MOOD_HALF 8h  AFFECT_MOOD_HALF_NEG 13h  AFFECT_ENERGY_HALF 3h
 AFFECT_TRUST_HALF 60d  AFFECT_RESPECT_HALF 90d  AFFECT_EMOTION_HALF 45min

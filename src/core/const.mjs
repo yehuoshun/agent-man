@@ -41,6 +41,9 @@ export const PARTS_INJECT_COST = 120 // cost：零件答话在注入里的上限
 // —— 时间窗（天 / ms）——
 export const DEFAULT_WINDOW_DAYS = 30 // 天
 export const NOTE_TTL = 7 * DAY // ms：便条默认活 7 天
+// 相对时间（3d / 12h / 30m）一次最多跳 100 年（按 36500 天计）：再远就是数量级写错了，
+// parseWhen 返回 null，由 --at / --since / --until / --min-gap 的入口退 2 说清范围。
+export const SPAN_MAX = 36500 * DAY // ms
 export const CUE_MIN_GAP = 6 * HOUR // ms：两次开口的最小间隔
 // §14.5 的调制口子：min-gap × (1 + (AFFECT_BASE.v − v) / 200)。200 是"低多少分算翻倍"，
 // 不是随手写的分母——它让 v=0 时门槛正好翻一倍半，v=100 时缩四分之一。

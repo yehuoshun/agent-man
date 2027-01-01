@@ -179,6 +179,19 @@ test('解析不了返回 null 而不抛：调用方要能把它变成"退出码 
   }
 })
 
+test('相对时间最长 100 年（36500d）：边界能过，超了返回 null', () => {
+  const nowAt = new Date(2026, 10, 13, 1, 40).getTime()
+  const day = 86400000
+  const hour = 3600000
+  // 36500d 正好 100 年（按 365 天/年），允许；36501d 及更大一律 null。
+  assert.equal(parseWhen('36500d', nowAt), nowAt + 36500 * day)
+  assert.equal(parseWhen('36501d', nowAt), null)
+  assert.equal(parseWhen('999999d', nowAt), null)
+  // 换单位不换口径：876000h = 36500d 允许，876024h = 36501d 超限。
+  assert.equal(parseWhen('876000h', nowAt), nowAt + 876000 * hour)
+  assert.equal(parseWhen('876024h', nowAt), null)
+})
+
 test('中文按二元组、英文按词，停用字不留在结果里', () => {
   assert.deepEqual(tokens('她关了窗户'), ['她关', '关了', '了窗', '窗户'])
   assert.deepEqual(tokens('The clock is broken'), ['clock', 'broken'])

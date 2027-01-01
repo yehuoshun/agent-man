@@ -1,3 +1,5 @@
+import { SPAN_MAX } from './const.mjs'
+
 // 时间只解释一次（AGENTS 二·3）：入口 parseWhen() 把字符串归一成 epoch ms，
 // 之后全链路只认数字，展示时才 rel() / clock() 现算。
 // 全仓也只有这里碰 Date.now()（另一个是 CLI 入口取 now 的地方）——时间一旦散落，
@@ -77,7 +79,10 @@ export function parseWhen(s, nowTs) {
     if (base === null) return null
     const n = Number(span[1])
     if (!Number.isFinite(n)) return null
-    return base + n * (span[2] === 'd' ? DAY : span[2] === 'h' ? HOUR : MINUTE)
+    const ms = n * (span[2] === 'd' ? DAY : span[2] === 'h' ? HOUR : MINUTE)
+    // 相对时间最多 100 年（SPAN_MAX）：再远就是数量级写错了，返回 null 让入口退 2 说清范围。
+    if (!Number.isFinite(ms) || ms > SPAN_MAX) return null
+    return base + ms
   }
 
   const full = P_DAY.exec(text)
