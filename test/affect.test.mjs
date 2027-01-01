@@ -433,6 +433,30 @@ test('同类刺激超额的那几条不算进 counts：counts 是计入权重的
   })
 })
 
+test('clear 把当小时的刺激配额一起销：clear 后同 kind 照样计入，屏上的话与数值一个口径', async () => {
+  await inHome(async (home) => {
+    for (let i = 0; i < AFFECT_STIM_PER_HOUR; i += 1) {
+      await stim(home, { kind: 'user.praise', why: `第 ${i + 1} 条`, at: T + i })
+    }
+    const full = await stim(home, { kind: 'user.praise', why: '第 4 条该超额', at: T + 3 })
+    assert.equal(full.ignored, true)
+    const atClear = T + HOUR / 2
+    await clear(home, { at: atClear })
+    // 写侧（countedIn）从桶内最近一次 clear 重新数起：这一小时重新有配额。
+    const again = await stim(home, { kind: 'user.praise', why: '销账后的第一条', at: atClear + 1 })
+    assert.equal(again.ignored, false, 'clear 销账销到底，不许把销账后的第一条当超额')
+    assert.equal(again.counts, 1)
+    // 数值这一侧也真计入（重放认 clear）：销账后的第一条与"干净目录里只记这一条"逐轴相同，
+    // 不许被 clear 之前的条数折价——屏上的话与数值只能是同一个口径。
+    await inHome(async (fresh) => {
+      await stim(fresh, { kind: 'user.praise', why: '销账后的第一条', at: atClear + 1 })
+      const got = snapshot(home, { now: atClear + 1 })
+      const want = snapshot(fresh, { now: atClear + 1 })
+      assert.deepEqual([got.v, got.e, got.t, got.r], [want.v, want.e, want.t, want.r])
+    })
+  })
+})
+
 test('--neg 只翻权重表里的零轴：user.praise 翻不动，task.done 的 r 才翻成负', () => {
   const plain = weightOf('user.praise')
   const flipped = weightOf('user.praise', { neg: true })

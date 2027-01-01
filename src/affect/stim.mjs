@@ -1,4 +1,4 @@
-﻿// stim 管刺激的封闭表与记账（design §14.7 / §14.10 / §14.11）：调用方只传 kind，不许传权重。
+// stim 管刺激的封闭表与记账（design §14.7 / §14.10 / §14.11）：调用方只传 kind，不许传权重。
 // 日志只追加，一条刺激一条行；当前数值不写进来——账本记的是"发生了什么"，不是"现在多少"。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -73,18 +73,22 @@ export function record(homeDir, input = {}) {
 }
 
 // 这一小时、这个 kind 里已经"计入"的条数。口径：counts = 计入权重的条数（§14.7 每小时最多 3 条），
-// 超额行照样落盘但不再计入——到这里就封顶，否则 ignored 会一直涨、counts 会说"计了 7 条"。
+// 超额行照样落盘但不再计入——封顶交给 record() 的 min（不然 counts 会说"计了 7 条"），
+// 这里照实数：超额的条数本身是 ignored 判断的原料，数少了它就不响。
+// clear 销账销到底（decisions.md「clear 连当小时配额一起销」）：桶内最近一次 clear 之后才重新数起。
+// 重放在 clear 时本来就把刺激与配额一起清了（state 的 replay），写侧若还按 clear 之前的条数封顶，
+// 屏上会说"超额未计"而数值其实计入了——同一件事两边两个口径，违背不静默。
 function countedIn(homeDir, kind, at) {
   const bucket = bucketOf(at)
   let used = 0
   for (const file of shards(homeDir, at, at)) {
     const got = readJsonl(file)
     for (const rec of got.items) {
-      if (rec.op !== 'stim' || rec.kind !== kind) continue
+      if (rec.op !== 'stim' && rec.op !== 'clear') continue
       if (!Number.isFinite(rec.at) || bucketOf(rec.at) !== bucket) continue
       if (rec.at > at) continue
-      used += 1
-      if (used >= AFFECT_STIM_PER_HOUR) return used
+      if (rec.op === 'clear') used = 0
+      else if (rec.kind === kind) used += 1
     }
   }
   return used
