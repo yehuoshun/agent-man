@@ -6,7 +6,7 @@ import test from 'node:test'
 
 import { set as affectSet } from '../src/affect/index.mjs'
 import { AFFECT_STIM_PER_HOUR } from '../src/core/index.mjs'
-import { main } from '../src/cli/index.mjs'
+import { main, TABLE, resolve } from '../src/cli/index.mjs'
 import { plans } from '../src/intent/index.mjs'
 import * as memory from '../src/memory/index.mjs'
 import { appendJsonl, ensure, eventsFile, metaFile, readJsonl, stateFile } from '../src/store/index.mjs'
@@ -187,6 +187,86 @@ test('--help 不漏项：8 个别名、裸资源=ls、读命令的开关、还�
   // §16 里明确退 2 的开关，帮助也得交代一声，不能让人试了才知道。
   for (const dead of ['--due', '--imp', '--from 日期..日期', '--id']) {
     assert.ok(got.out.includes(dead), `§16 里明确退 2 的 ${dead} 没写进"还没接"`)
+  }
+})
+
+// 帮助是手写的（main.mjs USAGE），命令表是代码里的 registry；两边没有互锁就会悄悄漂移：
+// 帮助写了打不通的用法，或者新注册的命令永远不出现在 --help 里。这条用例把两边钉在一起。
+// 帮助的紧凑写法是「资源 子命令 | 另一子命令 · 另一组」；<> / [] 里的 | 是取值不是分隔符；
+// 别名写成 a=b c。
+function splitTop(text, sep) {
+  const out = []
+  let depth = 0
+  let cur = ''
+  for (const ch of text) {
+    if (ch === '<' || ch === '[') depth++
+    else if (ch === '>' || ch === ']') depth = Math.max(0, depth - 1)
+    if (ch === sep && depth === 0) {
+      out.push(cur)
+      cur = ''
+    } else cur += ch
+  }
+  out.push(cur)
+  return out
+}
+
+function helpEntries(text) {
+  const WORD = /^[a-z][a-z0-9-]*$/
+  const commands = new Set()
+  const resources = new Set()
+  const aliases = new Map()
+  for (const raw of text.split('\n')) {
+    for (const m of raw.matchAll(/([a-z][a-z0-9-]*)=([a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)?)/g)) {
+      aliases.set(m[1], m[2])
+    }
+    const hit = /^ {2}agent-man\s+(.*)$/.exec(raw)
+    if (!hit || hit[1].startsWith('<')) continue
+    let res = null
+    for (const g of splitTop(hit[1], '·')) {
+      let body = g.trim()
+      if (body.startsWith('agent-man ')) body = body.slice(10)
+      for (const [i, seg] of splitTop(body, '|').entries()) {
+        let part = seg.trim()
+        if (part.startsWith('agent-man ')) part = part.slice(10).trim()
+        const words = part.split(/\s+/).map((one) => one.replace(/^\[+/, ''))
+        const w = words[0] ?? ''
+        if (!WORD.test(w)) continue
+        if (res === null) {
+          res = w
+          resources.add(res)
+          const next = words[1] ?? ''
+          if (WORD.test(next)) commands.add(`${res} ${next}`)
+          else commands.add(res)
+        } else if (i === 0 && w === res) {
+          const next = words[1] ?? ''
+          if (WORD.test(next)) commands.add(`${res} ${next}`)
+        } else {
+          commands.add(`${res} ${w}`)
+        }
+      }
+    }
+  }
+  return { commands, resources, aliases }
+}
+
+test('--help 与 registry 双向互锁：帮助里的命令都解析得到，registry 里的每条都在帮助里', async () => {
+  const got = await cli(box(), ['--help'])
+  assert.equal(got.code, 0)
+  const { commands, resources, aliases } = helpEntries(got.out)
+  assert.ok(commands.size >= 40, `帮助只解析出 ${commands.size} 条命令`)
+
+  // 方向一：帮助里写出的每条命令（含 | 展开出来的子命令）与每个别名，都得在命令表里找到。
+  for (const name of [...commands, ...aliases.keys()]) {
+    assert.ok(resolve(name.split(' ')), `帮助里的 ${name} 解析不到命令`)
+  }
+  for (const [alias, target] of aliases) {
+    assert.ok(resolve(target.split(' ')), `别名 ${alias} 指向的 ${target} 解析不到命令`)
+  }
+  // 方向二：命令表里注册的每一条都必须出现在帮助里——两词命令逐条在 commands，
+  // 单词资源看资源行，别名看别名表。
+  for (const name of TABLE.keys()) {
+    const shown = name.includes(' ') ? commands.has(name) : (resources.has(name) || aliases.has(name))
+    assert.ok(shown, `registry 里的 ${name} 没在 --help 里出现`)
   }
 })
 
