@@ -26,8 +26,11 @@
    本次 `test/cli.test.mjs` 补 CLI 层：20 条后第 21 条 `rule add` 退 2、stderr 含「上限是 20 条」并指路 `supersedes`、
    `rule ls --json` 活条仍 20，满额点名替代一条后活条仍 20。
 
-5. **`context digest --budget 0` 被接受**（配置侧 `digest.budget` 有 200 下界，命令行没有）。
-   要做：命令行取值也走同一个下界，或明确"命令行为 0 就是不要东西"并写进 §16。
+5. ~~**`context digest --budget 0` 被接受**~~ **已修（2027-01-01，提交 `b6286c5`）**：配置侧 `digest.budget` 有 200 下界，
+   命令行只走 `numberOr`（≥0）。现在 CLI 的 `--budget` 直接读 `config.SCHEMA['digest.budget']` 的 `min`/`max`
+   （200..100000）并要求整数，超了/非整数/`--dry-run` 都退 2 并说清范围；`0` 不是"什么都不要"（`digest.run` 仍写 trace、
+   结欠账），底层 `digest.build` 仍收 0（`test/digest.test.mjs` 钉住纯函数性质），`context sense --budget` 不动。
+   `test/cli.test.mjs` 钉住 0/199/100001/200.5 退 2、200 与 100000 通过。
 
 ## 二、数据层与账本
 
