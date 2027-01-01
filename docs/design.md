@@ -168,6 +168,8 @@ agent-man <其它名字> …               # PATH 上的 agent-man-<名字>（�
 - 时间输入只有这几种写法：`2026-11-20`、`2026-11-20 09:00`、`今天|明天|后天 [HH:MM]`、
   相对 `3d` / `12h` / `30m`（从现在往后推；`--since`/`--until` 镜像回过去）。
   相对时间最长 100 年（`SPAN_MAX = 36500d`），超了退 2 并说清范围，不截断成边界值。
+- `context digest --budget` 与 `digest.budget` 走同一份范围（`config.SCHEMA['digest.budget']`：整数 `200..100000`），
+  超了退 2 并说清范围；`0` 不是"什么都不要"——`digest.run` 仍会写 trace、结欠账，那种"说过却没内容"的口径不收。
 
 未启用的开关在 1.0 一律**退 2 并说明**，不做"接受但只打 `! `"这种半生效：
 `context digest --due`（`digest/build` 还不收到期过滤）、`affect stim --imp`

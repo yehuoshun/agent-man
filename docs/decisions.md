@@ -3,6 +3,20 @@
 只记"为什么这么选"。每条固定三段：**决定** / **来由** / **代价**——只写"选了什么"没有价值，
 回溯时真正要找的是当时舍弃了什么。
 
+## `context digest --budget` 与 `digest.budget` 共用范围 200..100000，0 不收
+
+**决定**
+`context digest --budget` 读 `config.SCHEMA['digest.budget']` 的 `min`/`max`（200..100000）并要求整数，超了或非整数退 2，报错写明范围；`--dry-run` 也先校验。底层 `digest.build`/`budgetOf` 仍接受 0（纯函数性质，`test/digest.test.mjs` 钉住），`context sense --budget` 走 `inject.situation`（0..100000）不动。
+
+**来由**
+1. 配置侧 `digest.budget` 早有 200 下界，命令行只走 `numberOr`（≥0），两套口径。
+2. 0 预算不是"不要东西"：`digest.run` 仍会写 trace 并调 `debt.settle()` 结欠账——什么都没说出口却把欠账结了，属静默（§6/§16 不静默）。
+3. 范围直接取 SCHEMA 一份真源，不复制字面量；整数与上限对齐配置，避免 `200.5`、`1e9` 之类值在两处口径不一。
+
+**代价**
+- 报错文案里的范围数字是运行时从 SCHEMA 拼出来的，`min`/`max` 改常数时文案自动跟随；但「同 digest.budget 配置范围」的说法写死了，改 key 名时需同步。
+- `context sense --budget 0` 仍接受（`inject.situation` 允许 0），两条命令下限不同，属配置口径本来的差别，已在 §6 写清。
+
 ## 相对时间上限 100 年（`SPAN_MAX = 36500d`），超了直接拒收
 
 **决定**

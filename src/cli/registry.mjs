@@ -333,6 +333,17 @@ function numberOr(text, what) {
   return n
 }
 
+// --budget 与 config digest.budget 共用同一份 SCHEMA 上下界（design §6）：0 不是"什么都不要"，
+// 预算 0 时 digest.run 仍写 trace 并结欠账，收下它等于静默；范围取 SCHEMA 不复制字面量。
+function digestBudgetOf(text) {
+  const { min, max } = config.SCHEMA['digest.budget']
+  const n = Number(text)
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(`--budget 要给 ${min}..${max} 之间的整数（同 digest.budget 配置范围）：「${text}」`)
+  }
+  return n
+}
+
 function limitOf(flags) {
   const text = arg(flags, 'limit')
   if (text === undefined) return undefined
@@ -1168,7 +1179,7 @@ async function contextDigest(ctx) {
   const got = await digest.run({
     home: domainOf(ctx),
     now: ctx.now,
-    budget: arg(flags, 'budget') === undefined ? undefined : numberOr(arg(flags, 'budget'), 'budget'),
+    budget: arg(flags, 'budget') === undefined ? undefined : digestBudgetOf(arg(flags, 'budget')),
     out: arg(flags, 'out'),
     write: !dry,
     render: renderDigest,

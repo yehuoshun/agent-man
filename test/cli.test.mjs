@@ -513,6 +513,21 @@ test('context digest --json：正文与警告一起交出来，stdout 只有一�
   assert.ok(parsed.warnings.length > 0)
 })
 
+test('context digest --budget 与 digest.budget 同范围（200..100000 整数）：越界退 2，边界能过', async () => {
+  const one = box()
+  for (const bad of ['0', '199', '100001', '200.5']) {
+    const got = await cli(one, ['context', 'digest', '--budget', bad, '--dry-run'])
+    assert.equal(got.code, 2, `--budget ${bad} 应退 2`)
+    assert.match(got.err, /200\.\.100000/, `--budget ${bad} 要说清范围`)
+  }
+  const dryRunZero = await cli(one, ['context', 'digest', '--budget', '0', '--dry-run'])
+  assert.equal(dryRunZero.code, 2, '--dry-run 也要先校验 --budget')
+  const low = await cli(one, ['context', 'digest', '--budget', '200', '--dry-run'])
+  assert.equal(low.code, 0)
+  const high = await cli(one, ['context', 'digest', '--budget', '100000', '--dry-run'])
+  assert.equal(high.code, 0)
+})
+
 test('context sense 在 PATH 上没有零件时写「没有可用的零件」，不假装有声', async () => {
   const one = box()
   const got = await cli(one, ['context', 'sense'])
