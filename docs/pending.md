@@ -89,9 +89,13 @@
 
 ## 四、零件与网关
 
-12. **零件契约的 69/75 只有约定没有用例**。骨架侧 `classify()` 认 69（依赖缺失）与 75（超时），
-    yuQue 与 gateway 也真的会退这两个码，但没有一条用例从"零件退 75"一路断言到"骨架记 timeout 而不是 crash"。
-    要做：假零件退 75 / 69 各一条，断言 `capture().status` 与 `failures[].why` 的措辞。
+12. ~~**零件契约的 69/75 只有约定没有用例**~~ **已补（2027-01-01）**：`test/parts.test.mjs` 新增两条——
+    真零件退 75 → `capture().status='timeout'`、退 69 → `'missing'`（都不折成 crash）；以及
+    sense 级（真 capture + 假 describe）断言 `failures[].why` 的措辞：75 说「超时（超过 Nms）」、
+    69 说「起不来」，进 `failures` 不进 `dropped`。classify 级原本就有一条用例认 64/75/69，
+    现在从退出码到屏上话术每一环都有用例钉住。顺带核实：`sense.mjs whyOf` 对 crash（真崩）
+    也说「起不来」，与 call.mjs「崩了/没装好」两句话的口径有出入——真崩的零件同样攒冷却、
+    去向一致，只是屏上少一句区分，先不改（要改连着 whyOf 的三条调用一起说）。
 
 13. **gateway 的出站没有 `--describe` 之外的零件能力**：它现在能被发现、能被问一句、能判一条内容，
     但"判完还能不能发"（`authorize`/`send` 那条链）没有做成 CLI 子命令，宿主拿不到。
